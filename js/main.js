@@ -104,6 +104,8 @@
     LZ.ui.closeAll(true); LZ.Build.cancel();
     LZ.ui.show('menu', true); $('btnContinue').disabled = !hasSave();
     document.body.classList.remove('playing');
+    // stop all world ambience when leaving the game world
+    if (LZ.audio && LZ.audio.stopAmbience) LZ.audio.stopAmbience();
   }
   function initMenus(){
     $('btnNew').onclick = function(){ LZ.audio.init(); if (hasSave() && !confirm('Почати нову гру? Поточне збереження буде перезаписано.')) return; newGame(); };
@@ -413,10 +415,11 @@
     _c2.copy(SKY.nightHor).lerp(SKY.dayHor, dayF).lerp(SKY.duskHor, dusk * 0.6); su.uHor.value.copy(_c2);
     su.uSun.value.copy(_sun); su.uGlow.value.setRGB(1, 0.7, 0.4).multiplyScalar(0.4 + dusk);
     var U2 = LZ.U, br = settings.bright, p = game.player;
-    var amb = U2.uAmb.value; amb.setRGB(0.10, 0.12, 0.18).lerp(_c1.setRGB(0.44, 0.46, 0.50), dayF).lerp(_c1.setRGB(0.42, 0.36, 0.34), dusk * 0.35).multiplyScalar(br);
-    U2.uGndAmb.value.setRGB(0.05, 0.05, 0.06).lerp(_c1.setRGB(0.27, 0.25, 0.21), dayF).multiplyScalar(br);
-    if (e > -0.05){ U2.uSunDir.value.copy(_sun); U2.uSunCol.value.setRGB(0.84, 0.77, 0.63).multiplyScalar(dayF).lerp(_c1.setRGB(0.62, 0.38, 0.2), dusk * 0.45); }
-    else { U2.uSunDir.value.copy(_sun).multiplyScalar(-1); U2.uSunCol.value.setRGB(0.10, 0.12, 0.18).multiplyScalar(br); }
+    // soft ambient: brighter nights keep objects readable without breaking PS1 mood
+    var amb = U2.uAmb.value; amb.setRGB(0.14, 0.16, 0.22).lerp(_c1.setRGB(0.46, 0.48, 0.52), dayF).lerp(_c1.setRGB(0.48, 0.38, 0.32), dusk * 0.4).multiplyScalar(br);
+    U2.uGndAmb.value.setRGB(0.07, 0.07, 0.08).lerp(_c1.setRGB(0.28, 0.26, 0.22), dayF).multiplyScalar(br);
+    if (e > -0.05){ U2.uSunDir.value.copy(_sun); U2.uSunCol.value.setRGB(0.88, 0.80, 0.64).multiplyScalar(dayF).lerp(_c1.setRGB(0.72, 0.42, 0.22), dusk * 0.55); }
+    else { U2.uSunDir.value.copy(_sun).multiplyScalar(-1); U2.uSunCol.value.setRGB(0.12, 0.14, 0.20).multiplyScalar(br); }
     var fogC = U2.uFogCol.value; fogC.copy(_c2);
     var view = game.q.view, near = view * 0.22, far = view;
     if (!game.night) far = view; else far = view * 0.75;

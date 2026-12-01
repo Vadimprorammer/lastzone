@@ -345,16 +345,18 @@
         var tree = b === 'conifer' ? 'pine' : 'oak';
         var pt = dense ? 0.55 : 0.07;
         if (r1 < pt) add(r3 < 0.08 ? (tree === 'pine' ? 'oak' : 'pine') : tree, x, z, sc, rot, { hp: 5 });
-        else if (r1 < pt + 0.05) add('bush', x, z, sc, rot);
-        else if (r1 < pt + 0.08) add('berry', x, z, sc, rot);
-        else if (r1 < pt + (dense ? 0.12 : 0.09)) add('mushroom', x, z, 0.8 + r3 * 0.5, rot);
-        else if (r1 < pt + (dense ? 0.15 : 0.17)) add('fiber', x, z, sc, rot);
-        else if (r1 < pt + (dense ? 0.19 : 0.20)) add('sticks', x, z, 1, rot);
-        else if (r1 < pt + (dense ? 0.21 : 0.225)) add('rock', x, z, 0.8 + r3 * 0.5, rot);
-        else if (r1 < pt + (dense ? 0.225 : 0.24)) add('boulder', x, z, 0.6 + r3, rot);
-        else if (r1 < pt + 0.245 && !dense) add('deadtree', x, z, sc, rot, { hp: 3 });
-        if (!dense && r2 < 0.6 && b !== 'conifer') deco.push([x + (r3 - 0.5) * 3, z + (r2 - 0.5) * 3, r3]);
-        else if (r2 < 0.15) deco.push([x + 1.5, z - 1, r3]);
+        else if (r1 < pt + 0.07) add('bush', x, z, sc, rot);
+        else if (r1 < pt + 0.10) add('berry', x, z, sc, rot);
+        else if (r1 < pt + (dense ? 0.14 : 0.11)) add('mushroom', x, z, 0.8 + r3 * 0.5, rot);
+        else if (r1 < pt + (dense ? 0.18 : 0.19)) add('fiber', x, z, sc, rot);
+        else if (r1 < pt + (dense ? 0.23 : 0.23)) add('sticks', x, z, 1, rot);
+        else if (r1 < pt + (dense ? 0.26 : 0.27)) add('rock', x, z, 0.8 + r3 * 0.5, rot);
+        else if (r1 < pt + (dense ? 0.275 : 0.29)) add('boulder', x, z, 0.6 + r3, rot);
+        else if (r1 < pt + 0.30 && !dense) add('deadtree', x, z, sc, rot, { hp: 3 });
+        // more ground cover for atmosphere (still sparse for old GPUs)
+        if (!dense && r2 < 0.72 && b !== 'conifer') deco.push([x + (r3 - 0.5) * 3, z + (r2 - 0.5) * 3, r3]);
+        else if (r2 < 0.22) deco.push([x + 1.5, z - 1, r3]);
+        if (r3 < 0.04 && !dense) deco.push([x - 2.2, z + 1.4, r2]);
       }
     }
     // scrap and cars along roads

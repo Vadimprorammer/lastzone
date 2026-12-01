@@ -95,27 +95,82 @@
     joy.addEventListener('pointerdown', joyStart); window.addEventListener('pointermove', joyMove, { passive: false });
     window.addEventListener('pointerup', joyEnd); window.addEventListener('pointercancel', joyEnd);
     var lp = { x: 0, y: 0 };
-    look.addEventListener('pointerdown', function(e){ if (IN.lookId !== null) return; IN.lookId = e.pointerId; lp.x = e.clientX; lp.y = e.clientY; e.preventDefault(); });
-    window.addEventListener('pointermove', function(e){ if (e.pointerId !== IN.lookId) return; IN.lookX += (e.clientX - lp.x) * 2.2; IN.lookY += (e.clientY - lp.y) * 2.2; lp.x = e.clientX; lp.y = e.clientY; });
+    look.addEventListener('pointerdown', function(e){
+      if (IN.lookId !== null) return;
+      // ignore if starting on a button or hotbar slot
+      if (e.target.closest && (e.target.closest('.tb') || e.target.closest('.slot') || e.target.closest('#hotbar'))) return;
+      IN.lookId = e.pointerId; lp.x = e.clientX; lp.y = e.clientY;
+      try { look.setPointerCapture(e.pointerId); } catch (err){}
+      e.preventDefault();
+    });
+    window.addEventListener('pointermove', function(e){
+      if (e.pointerId !== IN.lookId) return;
+      IN.lookX += (e.clientX - lp.x) * 2.2; IN.lookY += (e.clientY - lp.y) * 2.2;
+      lp.x = e.clientX; lp.y = e.clientY;
+    });
     var lookEnd = function(e){ if (e.pointerId === IN.lookId) IN.lookId = null; };
     window.addEventListener('pointerup', lookEnd); window.addEventListener('pointercancel', lookEnd);
-    function btn(id, down, up){
+    // Holdable buttons: allow drag-to-look while holding (pointer capture + movement)
+    IN.btnPointers = {}; // pointerId -> { el, lastX, lastY, moved }
+    function btn(id, down, up, holdLook){
       var el = document.getElementById(id); if (!el) return;
-      el.addEventListener('pointerdown', function(e){ e.preventDefault(); e.stopPropagation(); el.classList.add('pressed'); down(); });
-      var u = function(e){ el.classList.remove('pressed'); if (up) up(); };
-      el.addEventListener('pointerup', u); el.addEventListener('pointercancel', u); el.addEventListener('pointerleave', u);
+      el.addEventListener('pointerdown', function(e){
+        e.preventDefault(); e.stopPropagation();
+        el.classList.add('pressed');
+        down();
+        if (holdLook){
+          IN.btnPointers[e.pointerId] = { el: el, lastX: e.clientX, lastY: e.clientY, moved: false };
+          try { el.setPointerCapture(e.pointerId); } catch (err){}
+        }
+      });
+      el.addEventListener('pointermove', function(e){
+        var bp = IN.btnPointers[e.pointerId];
+        if (!bp || bp.el !== el) return;
+        var dx = e.clientX - bp.lastX, dy = e.clientY - bp.lastY;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2){
+          bp.moved = true;
+          IN.lookX += dx * 2.0; IN.lookY += dy * 2.0;
+          bp.lastX = e.clientX; bp.lastY = e.clientY;
+        }
+      });
+      var end = function(e){
+        if (IN.btnPointers[e.pointerId] && IN.btnPointers[e.pointerId].el === el){
+          delete IN.btnPointers[e.pointerId];
+        }
+        el.classList.remove('pressed');
+        if (up) up();
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      // do not use pointerleave so capture keeps working when finger slides off visual
     }
-    btn('tJump', function(){ IN.touchJump = true; }, function(){ IN.touchJump = false; });
-    btn('tRun', function(){ IN.runToggle = !IN.runToggle; document.getElementById('tRun').classList.toggle('on', IN.runToggle); });
-    btn('tCrouch', function(){ IN.crouch = !IN.crouch; document.getElementById('tCrouch').classList.toggle('on', IN.crouch); });
-    btn('tUse', function(){ act('interact'); });
-    btn('tAtk', function(){ IN.attackHeld = true; act('attack'); }, function(){ IN.attackHeld = false; });
-    btn('tInv', function(){ act('inventory'); });
-    btn('tBuild', function(){ act('buildmenu'); });
-    btn('tMap', function(){ act('map'); });
-    btn('tPause', function(){ act('escape'); });
-    btn('tRot', function(){ act('rotate'); });
-    btn('tCancel', function(){ act('cancel'); });
+    btn('tJump', function(){ IN.touchJump = true; }, function(){ IN.touchJump = false; }, true);
+    btn('tRun', function(){ IN.runToggle = !IN.runToggle; document.getElementById('tRun').classList.toggle('on', IN.runToggle); }, null, false);
+    btn('tCrouch', function(){ IN.crouch = !IN.crouch; document.getElementById('tCrouch').classList.toggle('on', IN.crouch); }, null, false);
+    btn('tUse', function(){ act('interact'); }, null, false);
+    btn('tAtk', function(){ IN.attackHeld = true; act('attack'); }, function(){ IN.attackHeld = false; }, true);
+    btn('tInv', function(){ act('inventory'); }, null, false);
+    btn('tBuild', function(){ act('buildmenu'); }, null, false);
+    btn('tMap', function(){ act('map'); }, null, false);
+    btn('tPause', function(){ act('escape'); }, null, false);
+    btn('tRot', function(){ act('rotate'); }, null, false);
+    btn('tCancel', function(){ act('cancel'); }, null, false);
+
+    // Hotbar slots: reliable selection on touch (pointerdown + stopPropagation)
+    function setupHotbarTouch(){
+      var hb = document.getElementById('hotbar');
+      if (!hb) return;
+      hb.addEventListener('pointerdown', function(e){
+        var s = e.target.closest && e.target.closest('.slot');
+        if (!s || !s.classList.contains('hslot')) return;
+        e.preventDefault(); e.stopPropagation();
+        var n = +s.dataset.i;
+        if (!isNaN(n)) act('hotbar', n);
+      }, true);
+    }
+    // delay until UI creates slots
+    setTimeout(setupHotbarTouch, 0);
+    window.addEventListener('lz-ui-ready', setupHotbarTouch);
   };
   IN.setTouch = function(on){
     IN.touch = on; document.body.classList.toggle('touch', on);

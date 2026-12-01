@@ -7,6 +7,7 @@
     campfire:  { n: 'Вогнище', kit: 'kit_campfire', rad: 0.7, mat: 'nature' },
     shelter:   { n: 'Укриття', kit: 'kit_shelter', rad: 1.4, mat: 'tree', sleep: 70, warm: 5 },
     tent:      { n: 'Намет', kit: 'kit_tent', rad: 1.5, mat: 'nature', sleep: 100, warm: 9 },
+    bed:       { n: 'Ліжко', kit: 'kit_bed', rad: 1.1, mat: 'plank', sleep: 100, warm: 6 },
     wall:      { n: 'Деревʼяна стіна', kit: 'kit_wall', rad: 0.5, mat: 'plank' },
     storage:   { n: 'Скриня', kit: 'kit_storage', rad: 0.7, mat: 'plank' },
     workbench: { n: 'Верстак', kit: 'kit_workbench', rad: 1.0, mat: 'plank' }
@@ -36,6 +37,17 @@
     M.workbench = G.merge([G.box(1.8, 0.12, 0.9, 0x8a6a40, [0, 0.9, 0]), G.box(0.12, 0.85, 0.12, 0x6a4a28, [-0.8, 0.43, -0.35]), G.box(0.12, 0.85, 0.12, 0x6a4a28, [0.8, 0.43, -0.35]),
       G.box(0.12, 0.85, 0.12, 0x6a4a28, [-0.8, 0.43, 0.35]), G.box(0.12, 0.85, 0.12, 0x6a4a28, [0.8, 0.43, 0.35]), G.box(1.6, 0.08, 0.7, 0x6a4a28, [0, 0.3, 0]),
       P(new T.DodecahedronGeometry(0.15, 0), 0x8a8a84, [0.5, 1.02, 0.1]), G.box(0.5, 0.06, 0.12, 0x5a3a20, [-0.3, 0.99, 0.1], [0, 0.4, 0])], 1);
+    // bed: frame + mattress + pillow
+    M.bed = G.merge([
+      G.box(2.0, 0.18, 1.1, 0x6a4a28, [0, 0.18, 0]),
+      G.box(2.05, 0.08, 1.15, 0x4a3020, [0, 0.09, 0]),
+      G.box(1.85, 0.12, 0.95, 0xc8b890, [0, 0.32, 0]),
+      G.box(0.45, 0.14, 0.7, 0xa08060, [-0.7, 0.42, 0]),
+      G.box(0.12, 0.35, 0.12, 0x5a3a20, [-0.9, 0.18, -0.45]),
+      G.box(0.12, 0.35, 0.12, 0x5a3a20, [0.9, 0.18, -0.45]),
+      G.box(0.12, 0.35, 0.12, 0x5a3a20, [-0.9, 0.18, 0.45]),
+      G.box(0.12, 0.35, 0.12, 0x5a3a20, [0.9, 0.18, 0.45])
+    ], 1);
     B.ghostMat = new T.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.4, depthWrite: false, fog: false });
   };
   B.colliders = function(s){
@@ -46,6 +58,7 @@
     if (s.type === 'wall') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 1.55, 0.25, y - 1, y + 3));
     if (s.type === 'storage') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 0.6, 0.35, y - 1, y + 0.7));
     if (s.type === 'workbench') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 0.9, 0.45, y - 1, y + 1));
+    if (s.type === 'bed') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 1.0, 0.55, y - 1, y + 0.5));
     return cols;
   };
   B.create = function(type, x, z, rot, data){

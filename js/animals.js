@@ -99,11 +99,17 @@
     a.hit = Math.max(0, a.hit - dt);
     var target = 0, ang = a.yaw;
     if (a.type === 'wolf'){
-      var aggro = (night ? 36 : def.aggro) * (player.crouch ? 0.6 : 1);
-      if (a.hp < def.hp * 0.3) a.state = 'flee';
-      else if (a.state !== 'chase' && d < aggro && !player.dead){ a.state = 'chase'; LZ.audio.sfx('growl', a.x, a.y + 0.8, a.z); }
-      else if (a.state === 'chase' && (d > 60 || player.dead)) a.state = 'wander';
-      if (a.state === 'chase'){
+      // Hostile ONLY at night. Daytime wolves wander or flee if hurt.
+      if (!night){
+        if (a.state === 'chase') a.state = 'wander'; // dawn: stop chasing
+        if (a.hp < def.hp * 0.3 || a.hit > 0){ a.state = 'flee'; a.fleeT = 5; }
+      } else {
+        var aggro = 36 * (player.crouch ? 0.55 : 1);
+        if (a.hp < def.hp * 0.3) a.state = 'flee';
+        else if (a.state !== 'chase' && d < aggro && !player.dead){ a.state = 'chase'; LZ.audio.sfx('growl', a.x, a.y + 0.8, a.z); }
+        else if (a.state === 'chase' && (d > 60 || player.dead)) a.state = 'wander';
+      }
+      if (a.state === 'chase' && night){
         ang = Math.atan2(dz, dx); target = d > 1.6 ? def.run : 0;
         a.atk -= dt;
         if (d < 1.9 && a.atk <= 0){ a.atk = 1.3; player.damage(7 + Math.random() * 6, 'Вовк'); LZ.audio.sfx('bite', a.x, a.y + 0.8, a.z); }
@@ -161,7 +167,7 @@
     });
     if (!best) return false;
     best.hp -= dmg; best.hit = 2; LZ.audio.sfx(best.type === 'rabbit' ? 'squeak' : 'animalhit', best.x, best.y + 0.8, best.z);
-    if (best.type === 'wolf' && best.hp > 0){ best.state = 'chase'; }
+    if (best.type === 'wolf' && best.hp > 0){ best.state = (LZ.game && LZ.game.night) ? 'chase' : 'flee'; if (best.state === 'flee') best.fleeT = 6; }
     if (best.hp <= 0){
       best.dead = true; best.t = 0; best.g.rotation.x = Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);
       best.g.position.y = best.y + (best.type === 'rabbit' ? 0.05 : 0.35);

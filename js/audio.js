@@ -32,6 +32,14 @@
     return { g: g, f: f, pan: pan };
   }
   AU.setVolume = function(v){ AU.vol = v; if (master) master.gain.value = v; };
+  AU.stopAmbience = function(){
+    if (!AU.on) return;
+    var nodes = [AU.wind, AU.sea, AU.leaves, AU.stream, AU.fire];
+    nodes.forEach(function(n){ if (n && n.g) n.g.gain.setTargetAtTime(0, now(), 0.15); });
+    if (AU.crick) AU.crick.gain.setTargetAtTime(0, now(), 0.2);
+    AU.birdT = 99; AU.owlT = 99;
+  };
+  AU.resumeAmbience = function(){ /* gains are driven by update() when in play */ };
   function setG(node, v, t){ node.gain.setTargetAtTime(v, now(), t || 0.5); }
   // spatial node
   function spatial(x, y, z){

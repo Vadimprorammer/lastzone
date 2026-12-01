@@ -31,7 +31,8 @@
     kit_tent:      { n: 'Намет', cat: 'build', st: 5, build: 'tent', d: 'Теплий намет. Сон та точка відродження.', ic: [['p',[2,13,8,3,14,13],'#8a7a50'],['p',[6,13,8,7,10,13],'#3a3020']] },
     kit_wall:      { n: 'Деревʼяна стіна', cat: 'build', st: 10, build: 'wall', d: 'Секція частоколу 3 м. Захист бази.', ic: [['r',2,3,3,11,'#8a6a40'],['r',6,3,3,11,'#7a5a34'],['r',10,3,3,11,'#8a6a40'],['r',1,6,14,1,'#5a4020']] },
     kit_storage:   { n: 'Скриня', cat: 'build', st: 5, build: 'storage', d: 'Сховище на 20 комірок.', ic: [['r',2,5,12,8,'#7a5a34'],['r',2,5,12,2,'#5a3a20'],['r',7,7,2,2,'#c0a040']] },
-    kit_workbench: { n: 'Верстак', cat: 'build', st: 5, build: 'workbench', d: 'Відкриває складні рецепти поруч з ним.', ic: [['r',1,5,14,3,'#8a6a40'],['r',2,8,2,6,'#6a4a28'],['r',12,8,2,6,'#6a4a28'],['r',5,2,5,3,'#8a8a84']] }
+    kit_workbench: { n: 'Верстак', cat: 'build', st: 5, build: 'workbench', d: 'Відкриває складні рецепти поруч з ним.', ic: [['r',1,5,14,3,'#8a6a40'],['r',2,8,2,6,'#6a4a28'],['r',12,8,2,6,'#6a4a28'],['r',5,2,5,3,'#8a8a84']] },
+    kit_bed:       { n: 'Ліжко', cat: 'build', st: 5, build: 'bed', d: 'Мʼяке ліжко. Повноцінний сон, швидке відновлення та точка відродження.', ic: [['r',2,5,12,7,'#6a4a28'],['r',2,5,12,2,'#4a3020'],['r',3,6,10,4,'#c8b890'],['r',3,7,10,2,'#a08060']] }
   };
   LZ.RECIPES = [
     { out: 'axe_stone', req: { stick: 2, stone: 3, fiber: 2 } },
@@ -45,6 +46,7 @@
     { out: 'kit_wall', req: { wood: 4, stick: 2, fiber: 2 }, st: 'workbench' },
     { out: 'kit_tent', req: { stick: 6, leaves: 8, fiber: 8, wood: 2 }, st: 'workbench' },
     { out: 'kit_storage', req: { wood: 8, scrap: 2 }, st: 'workbench' },
+    { out: 'kit_bed', req: { wood: 6, leaves: 8, fiber: 6, stick: 4 }, st: 'workbench' },
     { out: 'axe_metal', req: { scrap: 3, wood: 2, fiber: 2 }, st: 'workbench' },
     { out: 'spear_metal', req: { scrap: 2, wood: 2, fiber: 2 }, st: 'workbench' },
     { out: 'medkit', req: { bandage: 2, berries: 3, mushroom_c: 1 }, st: 'workbench' },
