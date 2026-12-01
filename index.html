@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0c0a">
+<title>LAST ZONE</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="stats"></div>
+  <div id="topright"><div id="clock"></div><div id="fps"></div></div>
+  <div id="compass"><div id="compassStrip"></div><div id="compassMark"></div></div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="progress"><div></div></div>
+  <div id="notes"></div>
+  <div id="buildHint"></div>
+  <div id="hotbar"></div>
+  <div id="hurtV" class="vign"></div><div id="coldV" class="vign"></div><div id="lowV" class="vign"></div>
+</div>
+
+<div id="touchUI">
+  <div id="lookZone"></div>
+  <div id="joy"><div id="joyKnob"></div></div>
+  <div id="tTop">
+    <button id="tMap" class="tb small">🗺</button>
+    <button id="tPause" class="tb small">II</button>
+  </div>
+  <div id="tRight">
+    <button id="tAtk" class="tb big">⚔</button>
+    <button id="tUse" class="tb">✋</button>
+    <button id="tJump" class="tb">⤒</button>
+    <button id="tRun" class="tb">»</button>
+    <button id="tCrouch" class="tb">▼</button>
+    <button id="tInv" class="tb">🎒</button>
+    <button id="tBuild" class="tb">🔨</button>
+    <button id="tRot" class="tb bonly">⟳</button>
+    <button id="tCancel" class="tb bonly">✕</button>
+  </div>
+</div>
+
+<div id="invPanel" class="panel hidden">
+  <div class="phead"><div id="invTabs" class="tabs"><button data-tab="inv" class="on">Інвентар</button><button data-tab="craft">Крафт</button><button data-tab="build">Будівництво</button></div><button class="x" data-close>✕</button></div>
+  <div id="tab_inv" class="pbody">
+    <div id="invChips" class="chips"></div>
+    <div class="invwrap">
+      <div id="invGrid" class="grid"></div>
+      <div id="invDetails" class="details scroll"></div>
+    </div>
+  </div>
+  <div id="tab_craft" class="pbody hidden"><div id="craftProg" class="cprog"><div></div></div><div id="craftList" class="list scroll"></div></div>
+  <div id="tab_build" class="pbody hidden"><div id="buildList" class="list scroll"></div></div>
+</div>
+
+<div id="storagePanel" class="panel hidden">
+  <div class="phead"><h2>Скриня</h2><button class="x" data-close>✕</button></div>
+  <div class="pbody scroll"><div class="muted">Торкніться предмета, щоб перекласти його. Можна перетягувати.</div>
+    <div id="stGrid" class="grid g5"></div><h3>Інвентар</h3><div id="stPGrid" class="grid"></div></div>
+</div>
+
+<div id="structPanel" class="panel small hidden"><div id="structBox" class="pbody"></div></div>
+
+<div id="mapPanel" class="panel hidden">
+  <div class="phead"><h2>Карта острова</h2><button class="x" data-close>✕</button></div>
+  <div class="pbody mapbody"><canvas id="mapCv" width="512" height="512"></canvas></div>
+</div>
+
+<div id="menu" class="screen hidden">
+  <div class="title"><h1>LAST ZONE</h1><div class="sub">острів, що не відпускає</div></div>
+  <div class="mbtns">
+    <button id="btnNew">Нова гра</button>
+    <button id="btnContinue">Продовжити</button>
+    <button id="btnSettings">Налаштування</button>
+    <button id="btnCredits">Автори</button>
+  </div>
+  <div class="hint">WASD - рух · Shift - біг · Space - стрибок · C - присід · E - взаємодія · ЛКМ - удар/використання · TAB - інвентар · B - будівництво · M - карта · Esc - пауза</div>
+</div>
+
+<div id="settingsPanel" class="screen hidden">
+  <div class="box scroll">
+    <h2>Налаштування</h2>
+    <label>Якість графіки <select id="setQuality"></select></label>
+    <label>Роздільність рендерингу <span id="vScale"></span><input id="setScale" type="range" min="0.35" max="1" step="0.05"></label>
+    <label>Обмеження FPS <span id="vCap"></span><input id="setCap" type="range" min="20" max="120" step="10"></label>
+    <label>Яскравість <span id="vBright"></span><input id="setBright" type="range" min="0.7" max="1.8" step="0.1"></label>
+    <label>Чутливість огляду <span id="vSens"></span><input id="setSens" type="range" min="0.2" max="3" step="0.1"></label>
+    <label>Гучність <span id="vVol"></span><input id="setVol" type="range" min="0" max="1" step="0.05"></label>
+    <label>Сенсорне керування <select id="setTouch"><option value="auto">Авто</option><option value="on">Увімкнено</option><option value="off">Вимкнено</option></select></label>
+    <label class="chk"><input id="setPs1" type="checkbox"> PS1-ефекти (тремтіння вершин, афінні текстури)</label>
+    <label class="chk"><input id="setBob" type="checkbox"> Похитування камери</label>
+    <label class="chk"><input id="setSmooth" type="checkbox"> Плавне обертання камери</label>
+    <label class="chk"><input id="setInvert" type="checkbox"> Інвертувати вісь Y</label>
+    <label class="chk"><input id="setFps" type="checkbox"> Показувати FPS</label>
+    <div class="btns"><button id="setReset">Скинути</button><button id="setBack">Назад</button></div>
+  </div>
+</div>
+
+<div id="creditsPanel" class="screen hidden">
+  <div class="box">
+    <h2>Автори</h2>
+    <p><b>LAST ZONE</b> - браузерна survival-гра в стилі PS1.</p>
+    <p>Game design, 3D, gameplay, UI/UX: команда LAST ZONE (Compound).</p>
+    <p>Рушій рендерингу: three.js r147 (MIT). Уся графіка, текстури та звуки згенеровані процедурно в коді гри.</p>
+    <p class="muted">Присвячено старим ноутбукам, які досі працюють.</p>
+    <div class="btns"><button id="creditsBack">Назад</button></div>
+  </div>
+</div>
+
+<div id="pausePanel" class="screen dim hidden">
+  <div class="box"><h2>Пауза</h2>
+    <div class="mbtns"><button id="pResume">Продовжити</button><button id="pSave">Зберегти гру</button><button id="pSettings">Налаштування</button><button id="pMenu">Головне меню</button></div>
+  </div>
+</div>
+
+<div id="deathPanel" class="screen dim red hidden">
+  <div class="box"><h2>ВИ ЗАГИНУЛИ</h2><p id="deathWhy"></p>
+    <div class="mbtns"><button id="dRespawn">Відродитися</button><button id="dMenu">Головне меню</button></div>
+  </div>
+</div>
+
+<div id="loading" class="screen">
+  <div class="title"><h1>LAST ZONE</h1></div>
+  <div class="lbar"><div id="loadBar"></div></div>
+  <div id="loadText">Завантаження...</div>
+  <noscript>Увімкніть JavaScript.</noscript>
+</div>
+
+<div id="fade"></div>
+<img id="dragIcon" alt="">
+
+<script src="lib/three.min.js"></script>
+<script>
+  if (!window.THREE) { document.getElementById('loadText').textContent = 'Не знайдено lib/three.min.js'; }
+</script>
+<script src="js/util.js"></script>
+<script src="js/worldgen.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/world.js"></script>
+<script src="js/items.js"></script>
+<script src="js/build.js"></script>
+<script src="js/player.js"></script>
+<script src="js/animals.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
