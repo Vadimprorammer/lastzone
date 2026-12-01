@@ -106,23 +106,28 @@
   // survival simulation, dt in real seconds; env from game
   P.prototype.survive = function(dt, env){
     var s = this.stats, c = U.clamp;
-    var mult = this.running ? 1.6 : 1;
-    s.food = c(s.food - dt * 0.07 * mult, 0, 100);
-    s.water = c(s.water - dt * 0.10 * mult * (env.ambient > 26 ? 1.3 : 1), 0, 100);
-    s.energy = c(s.energy - dt * (this.running ? 0.07 : 0.035), 0, 100);
-    if (this.running || this.swim && Math.hypot(this.vel.x, this.vel.z) > 1) s.stam = c(s.stam - dt * (this.swim ? 9 : 16), 0, 100);
-    else s.stam = c(s.stam + dt * (s.energy < 20 ? 6 : 14) * (s.food < 10 ? 0.6 : 1), 0, 100);
-    // temperature
+    var mult = this.running ? 1.5 : 1, cold = s.temp < 35.8 ? 1.25 : 1;
+    // full -> empty: hunger ~37 min, thirst ~26 min of real time at rest (1 game day = 24 min by default)
+    s.food = c(s.food - dt * 0.045 * mult * cold, 0, 100);
+    s.water = c(s.water - dt * 0.064 * mult * (s.temp > 37.8 || env.ambient > 26 ? 1.3 : 1), 0, 100);
+    s.energy = c(s.energy - dt * (this.running ? 0.06 : 0.03), 0, 100);
+    var moving = Math.hypot(this.vel.x, this.vel.z) > 1;
+    if (this.running || (this.swim && moving)) s.stam = c(s.stam - dt * (this.swim ? 7 : 10), 0, 100);
+    else {
+      var reg = s.energy < 20 ? 6 : 13; if (s.food < 10 || s.water < 10) reg *= 0.5; if (!moving) reg *= 1.3;
+      s.stam = c(s.stam + dt * reg, 0, 100);
+    }
+    // temperature: body drifts towards a target set by the surroundings
     var amb = env.ambient;
     if (env.fire) amb += env.fire; if (env.shelter) amb += env.shelter; if (this.swim) amb -= 12; if (this.running) amb += 5; if (env.torch) amb += 4;
     var target = 36.6; if (amb < 12) target = 36.6 - (12 - amb) * 0.16; if (amb > 30) target = 36.6 + (amb - 30) * 0.12;
-    s.temp += (c(target, 32, 40) - s.temp) * Math.min(1, dt * 0.015);
-    // damage / regen
+    s.temp += (c(target, 32, 40) - s.temp) * Math.min(1, dt * 0.02);
+    // damage / regeneration
     var hd = 0;
-    if (s.food <= 0) hd += 0.35; if (s.water <= 0) hd += 0.5; if (s.energy <= 0) hd += 0.15;
-    if (s.temp < 35) hd += (35 - s.temp) * 0.35; if (s.temp > 38.5) hd += (s.temp - 38.5) * 0.3;
+    if (s.food <= 0) hd += 0.25; if (s.water <= 0) hd += 0.4; if (s.energy <= 0) hd += 0.12;
+    if (s.temp < 35) hd += (35 - s.temp) * 0.3; if (s.temp > 38.5) hd += (s.temp - 38.5) * 0.3;
     if (hd > 0){ s.hp -= hd * dt; if (s.hp <= 0){ s.hp = 0; LZ.game.die(s.water <= 0 ? 'Зневоднення' : s.food <= 0 ? 'Голод' : s.temp < 35 ? 'Переохолодження' : 'Виснаження'); } }
-    else if (s.food > 50 && s.water > 50 && s.energy > 20) s.hp = c(s.hp + dt * 0.18, 0, 100);
+    else if (s.food > 50 && s.water > 50 && s.energy > 20 && s.temp > 35.5) s.hp = c(s.hp + dt * 0.2, 0, 100);
     this.hurtT = Math.max(0, this.hurtT - dt);
   };
 })();

@@ -3,7 +3,7 @@
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; color: #d8d4c4;
   font-family: "Courier New", Courier, monospace; font-size: 14px;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: none; position: fixed; }
-#cv { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+#cv { position: fixed; left: 0; top: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
 .hidden { display: none !important; }
 button { font-family: inherit; font-size: 14px; color: #e8e2cc; background: #23241e; border: 2px solid #4b4a3c; padding: 8px 14px; cursor: pointer; text-transform: uppercase; letter-spacing: 1px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.35); }
 button:hover:not(:disabled) { background: #343528; border-color: #8a8458; color: #fff6c8; }
@@ -163,3 +163,49 @@ body.portrait .invwrap { flex-direction: column; }
 body.portrait .details { max-height: 30vh; }
 @media (max-width: 620px) { .grid { grid-template-columns: repeat(6, 46px); } .slot { width: 46px; height: 46px; } .slot img { width: 34px; height: 34px; } .grid.g5 { grid-template-columns: repeat(5, 46px); } .invwrap { flex-direction: column; } .details { max-height: 30vh; } }
 @media (max-height: 460px) { #notes { top: 104px !important; width: 210px !important; } .panel { max-height: 96vh; } .list { max-height: 70vh; } #stats { transform: scale(.85); transform-origin: top left; } .tb { width: 56px; height: 56px; } .tb.big { width: 72px; height: 72px; } #joy { width: 130px; height: 130px; } .details { max-height: 52vh; } .invwrap { flex-direction: row; } }
+
+/* ===== v2.0 ===== */
+.screen.menu { align-items: flex-start; justify-content: center; background: linear-gradient(90deg, rgba(6,7,5,.86) 0%, rgba(6,7,5,.62) 30%, rgba(6,7,5,.08) 58%, rgba(0,0,0,0) 100%); }
+.screen.menu::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.35), transparent 18%, transparent 80%, rgba(0,0,0,.45)); }
+.menuSide { position: relative; z-index: 1; margin-left: max(6vw, env(safe-area-inset-left)); max-width: 440px; }
+.menu .title h1 { white-space: nowrap; text-align: left; font-size: clamp(38px, 6.4vw, 76px); letter-spacing: clamp(5px, 1.1vw, 14px); }
+.menu .title .sub { text-align: left; margin-top: 2px; }
+.menu .mbtns { min-width: 0; width: min(320px, 80vw); }
+.menu .mbtns button { text-align: left; background: rgba(20,21,16,.72); padding-left: 20px; border-left-width: 4px; }
+.menu .mbtns button:hover:not(:disabled) { padding-left: 26px; border-left-color: #d8c070; }
+.menu .ver { margin-top: 18px; color: #6e6a58; font-size: 11px; letter-spacing: 2px; }
+body.portrait .screen.menu { align-items: center; justify-content: flex-end; padding-bottom: 12vh; background: linear-gradient(0deg, rgba(6,7,5,.9) 0%, rgba(6,7,5,.6) 45%, rgba(0,0,0,.05) 75%); }
+body.portrait .menuSide { margin-left: 0; text-align: center; }
+body.portrait .menu .title h1, body.portrait .menu .title .sub { text-align: center; }
+.box.wide { max-width: 980px; width: 96vw; height: 90vh; display: flex; flex-direction: column; padding: 12px 16px; }
+.box .phead { padding: 0 0 8px; }
+.gnav { margin: 8px 0; } .gnav button { font-size: 12px; padding: 6px 9px; } .gnav button.on { background: #4a4632; border-color: #a89a58; color: #fff6c8; }
+.guide { flex: 1; min-height: 0; padding-right: 6px; line-height: 1.45; font-size: 13px; }
+.guide h3 { margin-top: 14px; color: #e0d29a; }
+.guide table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12px; }
+.guide td, .guide th { border: 1px solid #33322a; padding: 5px 7px; vertical-align: top; text-align: left; }
+.guide th { background: #23241e; color: #e0d29a; font-weight: normal; }
+.guide ol, .guide ul { padding-left: 20px; } .guide li { margin: 4px 0; }
+.gi { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; margin-right: 4px; }
+.recipe .use { font-size: 11px; color: #9a9684; margin-top: 2px; }
+.src { font-size: 11px; color: #c0a070; margin-top: 3px; }
+.pbar { color: #e8c860; letter-spacing: 1px; font-size: 12px; }
+img.fly { position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px; z-index: 40; pointer-events: none; image-rendering: pixelated; transition: left .45s cubic-bezier(.5,0,.8,.6), top .45s cubic-bezier(.3,-.6,.7,1), transform .45s, opacity .45s; }
+.slot.pulse { animation: pulse .35s ease-out; }
+@keyframes pulse { 0% { transform: scale(1.18); border-color: #fff2b0; } 100% { transform: scale(1); } }
+.tb.dim { opacity: .45; }
+#prompt { border-bottom: 1px solid rgba(232,200,96,.35); }
+/* compact touch HUD so the view stays clear */
+body.touch #stats { width: 150px; padding: 4px 6px; }
+body.touch .stat { height: 14px; } body.touch .stat .si { font-size: 10px; width: 14px; } body.touch .stat .sv { width: 30px; font-size: 10px; } body.touch .stat .bar { height: 5px; }
+body.touch #clock { font-size: 12px; padding: 3px 8px; }
+body.touch #notes { top: 104px; width: 220px; }
+/* portrait phones: hotbar as a bottom row, controls above it */
+body.portrait.touch #hotbar { top: auto; right: auto; left: 50%; bottom: max(6px, env(safe-area-inset-bottom)); transform: translateX(-50%); flex-direction: row; gap: 3px; }
+body.portrait.touch #hotbar .slot { width: 44px; height: 44px; } body.portrait.touch #hotbar .slot img { width: 30px; height: 30px; }
+body.portrait.touch #joy { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 64px); width: 124px; height: 124px; }
+body.portrait.touch #tRight { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 56px); transform: scale(.9); transform-origin: bottom right; }
+body.portrait.touch #topright { right: max(10px, env(safe-area-inset-right)); }
+body.portrait.touch #tTop { right: max(10px, env(safe-area-inset-right)); top: 44px; }
+body.portrait #compass { display: none; }
+@media (max-height: 460px) { body.touch #hotbar .slot { width: 44px; height: 44px; } body.touch #hotbar .slot img { width: 30px; height: 30px; } #tRight { transform: scale(.85); transform-origin: bottom right; } .menu .mbtns button { padding-top: 8px; padding-bottom: 8px; font-size: 15px; } .menu .mbtns { margin-top: 12px; gap: 6px; } .box.wide { height: 96vh; } }

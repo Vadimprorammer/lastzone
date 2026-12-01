@@ -58,42 +58,46 @@
   W.VCH = VCH; W.NV = NV;
   var _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(), _up = new T.Vector3(0, 1, 0), _c = new T.Color();
 
+  var _ca = new T.Color(), _cb = new T.Color();
+  function mixHex(out, hex, k){ if (k <= 0) return; _cb.setHex(hex); out.lerp(_cb, Math.min(1, k)); }
   function terrainColor(g, x, z, h, out, rnd){
-    var c;
-    var sl = g.slope(x, z);
+    var sl = g.slope(x, z), S = U.smooth;
     var ri = g.roadInfo(x, z, { d: 0, h: 0, kind: null });
-    if (h < 0.4) c = 0x9a8a5e; else if (h < 2.4) c = 0xcdbb84;
-    else {
-      var b = g.biome(x, z, h), dens = g.forestDensity(x, z);
-      if (b === 'mountain') c = h > 72 ? 0xe4e6ee : (sl > 0.7 ? 0x6e6a62 : (h > 55 ? 0x8a867c : 0x7a7d62));
-      else if (b === 'conifer') c = dens > 0.45 ? 0x3e5a2c : 0x55733a;
-      else c = dens > 0.45 ? 0x4f7430 : 0x6c8a3c;
-      if (sl > 0.85 && b !== 'mountain') c = 0x6e6a5c;
-      var rv = g.riverInfo(x, z, { d: 0, cl: 0, w: 0 });
-      if (rv.d < rv.w * 1.7) c = 0x6a6450;
-      for (var i = 0; i < g.lakes.length; i++){ var lk = g.lakes[i]; if (Math.hypot(x - lk.x, z - lk.z) < lk.r * 1.25) c = 0x6a6450; }
-      if (Math.hypot(x - g.camp.x, z - g.camp.z) < g.camp.r) c = 0x6e6450;
-      for (var ci = 0; ci < g.caves.length; ci++){ var cv = g.caves[ci], rx = x - cv.x, rz = z - cv.z, cu = rx * cv.dx + rz * cv.dz, cvv = -rx * cv.dz + rz * cv.dx; if (cu > -3 && cu < cv.len + 1 && Math.abs(cvv) < 4.5) c = 0x4a4640; }
-    }
-    if (ri.d < 5.5) c = ri.kind === 'asphalt' ? 0x55544e : 0x7a6448;
-    out.setHex(c);
-    var j = 1 + (rnd() - 0.5) * 0.12; out.r *= j; out.g *= j; out.b *= j;
+    var dens = g.forestDensity(x, z), m = g.mountainMask(x, z);
+    var con = S(0.46, 0.58, U.fbm(x * 0.006 + 11, z * 0.006 + 3, 3, g.seed + 7)) + S(24, 34, h);
+    // base grass: meadow -> forest floor
+    out.setHex(0x6b7d45); mixHex(out, 0x4f6337, S(0.38, 0.55, dens));
+    mixHex(out, 0x495a3a, Math.min(1, con) * 0.8);
+    mixHex(out, 0x6f6a55, S(0.15, 0.55, m) * 0.85); mixHex(out, 0x7d7a72, S(48, 62, h));
+    mixHex(out, 0x6a675e, S(0.75, 1.05, sl));
+    mixHex(out, 0xdcdde2, S(68, 80, h));
+    // beach and wet sand
+    mixHex(out, 0xc2b088, 1 - S(1.6, 3.4, h)); mixHex(out, 0x958a68, 1 - S(-0.2, 0.8, h));
+    var rv = g.riverInfo(x, z, { d: 0, cl: 0, w: 0 });
+    if (rv.d < rv.w * 2.2) mixHex(out, 0x6b6552, 1 - S(rv.w * 1.2, rv.w * 2.2, rv.d));
+    for (var i = 0; i < g.lakes.length; i++){ var lk = g.lakes[i], t = Math.hypot(x - lk.x, z - lk.z) / lk.r; if (t < 1.5) mixHex(out, 0x6b6552, 1 - S(1.05, 1.5, t)); }
+    var dc = Math.hypot(x - g.camp.x, z - g.camp.z); mixHex(out, 0x726a55, 1 - S(g.camp.r - 6, g.camp.r + 2, dc));
+    for (var ci = 0; ci < g.caves.length; ci++){ var cv = g.caves[ci], rx = x - cv.x, rz = z - cv.z, cu = rx * cv.dx + rz * cv.dz, cvv = -rx * cv.dz + rz * cv.dx; if (cu > -3 && cu < cv.len + 1 && Math.abs(cvv) < 4.5) out.setHex(0x4a4640); }
+    if (ri.d < 7) mixHex(out, ri.kind === 'asphalt' ? 0x5a5953 : 0x7a6a50, 1 - S(4, 7, ri.d));
+    var j = 1 + (rnd() - 0.5) * 0.05; out.r *= j; out.g *= j; out.b *= j;
+    // forest floor shade (fake canopy occlusion)
+    var ao = 1 - S(0.42, 0.6, dens) * 0.16 * (h > 2.5 ? 1 : 0); out.multiplyScalar(ao);
     return out;
   }
 
   W.build = function(g, scene, onProgress){
     W.g = g; W.scene = scene;
     var mats = W.mats = {
-      terrain: LZ.makeMat({ map: LZ.tex.terrain, affine: 0.35 }),
-      tree: LZ.makeMat({ map: LZ.tex.leaf, sway: 1 }),
-      nature: LZ.makeMat({ map: LZ.tex.grain }),
+      terrain: LZ.makeMat({ map: LZ.tex.terrain, affine: 0 }),
+      tree: LZ.makeMat({ map: LZ.tex.leaf, sway: 1, ao: 1 }),
+      nature: LZ.makeMat({ map: LZ.tex.grain, ao: 0.5 }),
       rock: LZ.makeMat({ map: LZ.tex.rock }),
       grass: LZ.makeMat({ map: LZ.tex.grass, side: T.DoubleSide, sway: 0.4, affine: 0 }),
       plank: LZ.makeMat({ map: LZ.tex.plank }),
       metal: LZ.makeMat({ map: LZ.tex.metal }),
-      road: LZ.makeMat({ map: LZ.tex.road, polyOffset: true, affine: 0.3 }),
-      water: LZ.makeMat({ map: LZ.tex.water, transparent: true, opacity: 0.78, affine: 0, depthWrite: false }),
-      sea: LZ.makeMat({ map: LZ.tex.water, transparent: true, opacity: 0.85, affine: 0, wave: 1, depthWrite: false }),
+      road: LZ.makeMat({ map: LZ.tex.road, polyOffset: true, affine: 0 }),
+      water: LZ.makeMat({ map: LZ.tex.water, transparent: true, opacity: 0.84, affine: 0, depthWrite: false }),
+      sea: LZ.makeMat({ map: LZ.tex.water, transparent: true, opacity: 0.9, affine: 0, wave: 1, depthWrite: false }),
       cave: LZ.makeMat({ map: LZ.tex.rock, side: T.FrontSide })
     };
     W.buildTerrain(g, scene);
@@ -146,14 +150,14 @@
   W.buildWater = function(g, scene){
     // sea: follows the player
     var sg = new T.PlaneGeometry(1, 1, 24, 24); sg.rotateX(-Math.PI / 2);
-    sg = U.geo.colorize(sg, 0x2a5a6e, 0.0);
+    sg = U.geo.colorize(sg, 0x2c5466, 0.0);
     var sea = W.sea = new T.Mesh(sg, W.mats.sea); sea.frustumCulled = false; sea.renderOrder = 2; scene.add(sea);
     // lakes
     g.lakes.forEach(function(lk){
       var cg = new T.CircleGeometry(lk.r * 1.08, 18); cg.rotateX(-Math.PI / 2);
       var uv = cg.attributes.uv.array, p = cg.attributes.position.array;
       for (var i = 0; i < cg.attributes.position.count; i++){ uv[i * 2] = p[i * 3] / 4; uv[i * 2 + 1] = p[i * 3 + 2] / 4; }
-      cg = U.geo.colorize(cg, 0x2f6a70, 0);
+      cg = U.geo.colorize(cg, 0x30585c, 0);
       var m = new T.Mesh(cg, W.mats.water); m.position.set(lk.x, lk.level, lk.z); m.renderOrder = 2; scene.add(m);
       W.statics.push({ obj: m, x: lk.x, z: lk.z, r: lk.r });
     });
@@ -171,7 +175,7 @@
     rg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2)); rg.setIndex(idx);
     rg.computeVertexNormals();
     var ng = rg.attributes.normal.array; for (i = 0; i < ng.length; i += 3){ if (ng[i + 1] < 0){ ng[i] *= -1; ng[i + 1] *= -1; ng[i + 2] *= -1; } }
-    rg = U.geo.colorize(rg, 0x34707a, 0);
+    rg = U.geo.colorize(rg, 0x365e66, 0);
     var rm = W.riverMesh = new T.Mesh(rg, W.mats.water); rm.renderOrder = 2; rm.material = W.mats.water;
     W.mats.water.side = T.DoubleSide; scene.add(rm);
   };
@@ -196,7 +200,7 @@
       geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx);
       geo.computeVertexNormals();
       var nn = geo.attributes.normal.array; for (i = 0; i < nn.length; i += 3){ if (nn[i + 1] < 0){ nn[i] *= -1; nn[i + 1] *= -1; nn[i + 2] *= -1; } }
-      geo = U.geo.colorize(geo, rd.kind === 'asphalt' ? 0x5a5954 : 0x7e6a4c, 0.1);
+      geo = U.geo.colorize(geo, rd.kind === 'asphalt' ? 0x5c5b56 : 0x7a6a52, 0.05);
       var m = new T.Mesh(geo, W.mats.road); m.material.side = T.DoubleSide; scene.add(m);
     });
   };
@@ -242,6 +246,7 @@
           return im;
         };
         var entry = { hi: mk(def.hi, false) };
+        if (type === 'pine' || type === 'oak' || type === 'deadtree'){ var sm = new T.InstancedMesh(LZ.models.stump, W.mats.nature, list.length); sm.frustumCulled = false; for (var k2 = 0; k2 < list.length; k2++){ W.setStump(sm, list[k2], false); } scene.add(sm); ch.meshes.push(sm); ch.small.push(sm); entry.stump = sm; }
         if (def.lo) entry.lo = mk(def.lo, true);
         if (def.extra){ entry.extra = mk(def.extra, false); }
         ch[type] = entry;
@@ -268,12 +273,17 @@
       scene.add(im); ch.small.push(im); ch.meshes.push(im);
     }
   };
+  var _ax = new T.Vector3(), _q2 = new T.Quaternion();
+  W.setStump = function(im, r, vis){
+    var s = vis ? r.s : 0; _q.setFromAxisAngle(_up, r.rot); _p.set(r.x, r.y - 0.05, r.z); _s.set(s, s, s); _m.compose(_p, _q, _s); im.setMatrixAt(r.ci, _m); im.instanceMatrix.needsUpdate = true;
+  };
   W.setInst = function(im, r, vis){
     var def = TYPES[r.type], s = vis ? r.s : 0;
     _q.setFromAxisAngle(_up, r.rot); _p.set(r.x, r.y - (r.type === 'boulder' ? 0.3 * r.s : 0.05), r.z); _s.set(s, s, s);
-    if (r.fallT !== undefined && vis){ // falling tree
-      var ax = new T.Vector3(Math.cos(r.fallDir), 0, Math.sin(r.fallDir)); var q2 = new T.Quaternion().setFromAxisAngle(ax, r.fallT);
-      _q.premultiply(q2);
+    var ang = r.fallT !== undefined ? r.fallT : (r.tilt || 0);
+    if (ang && vis){ // falling or shaking tree
+      _ax.set(Math.cos(r.fallDir || 0), 0, Math.sin(r.fallDir || 0)); _q2.setFromAxisAngle(_ax, ang);
+      _q.premultiply(_q2);
     }
     _m.compose(_p, _q, _s); im.setMatrixAt(r.ci, _m);
   };
@@ -282,6 +292,7 @@
     var e = r.chunk[r.type]; if (!e) return;
     if (r.type === 'berry'){ W.setInst(e.extra, r, r.alive); e.extra.instanceMatrix.needsUpdate = true; return; }
     W.setInst(e.hi, r, r.alive); e.hi.instanceMatrix.needsUpdate = true;
+    if (e.stump) W.setStump(e.stump, r, !r.alive && r.fallT === undefined);
     if (e.lo){ W.setInst(e.lo, r, r.alive); e.lo.instanceMatrix.needsUpdate = true; }
   };
   W.setResAlive = function(r, alive){
@@ -394,11 +405,12 @@
     var sm = new T.ShaderMaterial({
       uniforms: su, depthWrite: false, side: T.BackSide,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uGlow; varying vec3 vDir; void main(){ float h = clamp(vDir.y, 0.0, 1.0); vec3 c = mix(uHor, uTop, pow(h, 0.6)); float s = max(dot(vDir, uSun), 0.0); c += uGlow * pow(s, 8.0) * 0.5; if (vDir.y < 0.0) c = uHor; c = floor(c * 24.0 + 0.5) / 24.0; gl_FragColor = vec4(c, 1.0); }'
+      fragmentShader: 'uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uGlow; varying vec3 vDir; void main(){ float h = clamp(vDir.y, 0.0, 1.0); vec3 c = mix(uHor, uTop, pow(h, 0.6)); float s = max(dot(vDir, uSun), 0.0); c += uGlow * (pow(s, 8.0) * 0.45 + pow(s, 2.0) * 0.08); if (vDir.y < 0.0) c = uHor; vec2 fc = floor(mod(gl_FragCoord.xy, 2.0)); c += (mod(fc.x * 2.0 + fc.y * 3.0, 4.0) * 0.25 - 0.375) / 48.0; c = floor(c * 48.0 + 0.5) / 48.0; gl_FragColor = vec4(c, 1.0); }'
     });
     var sky = W.sky = new T.Mesh(new T.SphereGeometry(100, 12, 8), sm); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
     var sunM = new T.MeshBasicMaterial({ color: 0xfff2c0, fog: false, depthWrite: false });
-    W.sun = new T.Mesh(new T.PlaneGeometry(9, 9), sunM); W.sun.renderOrder = -9; W.sun.frustumCulled = false; scene.add(W.sun);
+    W.sun = new T.Mesh(new T.CircleGeometry(4.2, 16), sunM);
+    W.sunGlow = new T.Mesh(new T.CircleGeometry(9, 16), new T.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.18, fog: false, depthWrite: false })); W.sunGlow.renderOrder = -9.5; W.sunGlow.frustumCulled = false; scene.add(W.sunGlow); W.sun.renderOrder = -9; W.sun.frustumCulled = false; scene.add(W.sun);
     W.moon = new T.Mesh(new T.CircleGeometry(3.4, 8), new T.MeshBasicMaterial({ color: 0xdfe6f0, fog: false, depthWrite: false })); W.moon.renderOrder = -9; W.moon.frustumCulled = false; scene.add(W.moon);
     var sp = [], r = U.rng(4);
     for (var i = 0; i < 300; i++){ var th = r() * 6.28, ph = Math.acos(r() * 0.95); sp.push(Math.sin(ph) * Math.cos(th) * 90, Math.cos(ph) * 90, Math.sin(ph) * Math.sin(th) * 90); }

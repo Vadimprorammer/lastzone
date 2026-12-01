@@ -119,6 +119,7 @@
     if (!UI.sel || UI.sel.c !== 'p' || !inv.slots[UI.sel.i]){ box.innerHTML = '<div class="muted">Оберіть предмет. Перетягніть або торкніться двох комірок, щоб перемістити. Комірки 1-6 - панель швидкого доступу.</div>'; return; }
     var it = inv.slots[UI.sel.i], def = I[it.id];
     var h = '<div class="dt"><img src="' + LZ.icon(it.id) + '"><div><b>' + def.n + '</b><div class="muted">' + LZ.CATS[def.cat] + (it.n > 1 ? ' · ' + it.n + ' шт.' : '') + (it.d !== undefined ? ' · міцність ' + Math.ceil(it.d) + '/' + def.tool.dur : '') + '</div></div></div><p>' + def.d + '</p>';
+    if (LZ.SOURCES[it.id]) h += '<div class="src">Де взяти: ' + LZ.SOURCES[it.id] + '</div>';
     if (def.use){ var u = def.use, eff = []; if (u.hunger) eff.push('+' + u.hunger + ' ситість'); if (u.thirst) eff.push('+' + u.thirst + ' вода'); if (u.hp) eff.push('+' + u.hp + ' здоровʼя'); if (u.risk) eff.push('ризик отруєння'); h += '<div class="muted">' + eff.join(', ') + '</div>'; }
     h += '<div class="btns">';
     if (def.use) h += '<button data-a="use">' + (def.cat === 'med' ? 'Застосувати' : (def.use.thirst > def.use.hunger || (def.use.thirst && !def.use.hunger) ? 'Випити' : 'Зʼїсти')) + '</button>';
@@ -147,8 +148,9 @@
     LZ.RECIPES.forEach(function(r, idx){
       if (UI.craftFilter && r.st !== UI.craftFilter) return;
       var def = I[r.out], can = inv.has(r.req), stOk = !r.st || st[r.st];
-      var req = Object.keys(r.req).map(function(k){ var have = inv.count(k); return '<span class="req ' + (have >= r.req[k] ? 'ok' : 'no') + '"><img src="' + LZ.icon(k) + '">' + I[k].n + ' ' + have + '/' + r.req[k] + '</span>'; }).join('');
-      h += '<div class="recipe' + (can && stOk ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(r.out) + '"><div class="rb"><b>' + def.n + '</b><div class="rq">' + req + '</div>' + (r.st ? '<div class="stn ' + (stOk ? 'ok' : 'no') + '">' + (r.st === 'fire' ? '🔥 Вогнище' : '🔨 Верстак') + (stOk ? '' : ' - ' + LZ.STATION_NAMES[r.st]) + '</div>' : '') + '</div><button data-r="' + idx + '"' + (can && stOk && !UI.crafting ? '' : ' disabled') + '>Створити</button></div>';
+      var req = Object.keys(r.req).map(function(k){ var have = inv.count(k); return '<span class="req ' + (have >= r.req[k] ? 'ok' : 'no') + '" title="' + (LZ.SOURCES[k] || '') + '"><img src="' + LZ.icon(k) + '">' + I[k].n + ' ' + have + '/' + r.req[k] + '</span>'; }).join('');
+      var miss = Object.keys(r.req).filter(function(k){ return inv.count(k) < r.req[k]; }).map(function(k){ return '<div class="src">' + I[k].n + ': ' + (LZ.SOURCES[k] || '') + '</div>'; }).join('');
+      h += '<div class="recipe' + (can && stOk ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(r.out) + '"><div class="rb"><b>' + def.n + '</b><div class="use">' + def.d + '</div><div class="rq">' + req + '</div>' + (can ? '' : miss) + (r.st ? '<div class="stn ' + (stOk ? 'ok' : 'no') + '">' + (r.st === 'fire' ? '🔥 Вогнище' : '🔨 Верстак') + (stOk ? '' : ' - ' + LZ.STATION_NAMES[r.st]) + '</div>' : '') + '</div><button data-r="' + idx + '"' + (can && stOk && !UI.crafting ? '' : ' disabled') + '>Створити</button></div>';
     });
     list.innerHTML = h;
     list.querySelectorAll('button[data-r]').forEach(function(b){ b.addEventListener('click', function(){ UI.craft(+b.dataset.r); }); });
@@ -292,6 +294,20 @@
     while (box.children.length > (LZ.input.touch ? 3 : 5)) box.removeChild(box.firstChild);
     setTimeout(function(){ n.classList.add('out'); }, 3200);
     setTimeout(function(){ if (n.parentNode) n.parentNode.removeChild(n); }, 3800);
+  };
+  // pickup animation: the icon flies from the crosshair to its hotbar slot / backpack button
+  var flying = 0;
+  UI.flyIcon = function(id){
+    if (flying > 4 || UI.open) return;
+    var inv = LZ.game.inv, idx = -1;
+    for (var i = 0; i < 6; i++) if (inv.slots[i] && inv.slots[i].id === id){ idx = i; break; }
+    var dest = idx >= 0 ? UI.hot[idx] : (LZ.input.touch ? $('tInv') : UI.hot[LZ.game.sel]);
+    if (!dest) return;
+    var r = dest.getBoundingClientRect(), img = document.createElement('img');
+    img.src = LZ.icon(id); img.className = 'fly'; img.style.left = (window.innerWidth / 2) + 'px'; img.style.top = (window.innerHeight / 2) + 'px';
+    document.body.appendChild(img); flying++;
+    setTimeout(function(){ img.style.left = (r.left + r.width / 2) + 'px'; img.style.top = (r.top + r.height / 2) + 'px'; img.style.transform = 'scale(0.6)'; img.style.opacity = '0.4'; }, 20);
+    setTimeout(function(){ if (img.parentNode) img.parentNode.removeChild(img); flying--; if (idx >= 0){ UI.hot[idx].classList.remove('pulse'); void UI.hot[idx].offsetWidth; UI.hot[idx].classList.add('pulse'); } }, 520);
   };
   UI.buildMode = function(on, name){
     var h = $('buildHint'); h.style.display = on ? 'block' : 'none';

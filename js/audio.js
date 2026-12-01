@@ -38,7 +38,7 @@
     if (x === undefined || !C.createPanner) return master;
     var p = C.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'linear'; p.refDistance = 2; p.maxDistance = 70; p.rolloffFactor = 1;
     if (p.positionX){ p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
-    p.connect(master); return p;
+    p.connect(master); setTimeout(function(){ try { p.disconnect(); } catch (e){} }, 4000); return p;
   }
   function burst(dest, type, freq, q, dur, vol, delay){
     var t = now() + (delay || 0), s = C.createBufferSource(); s.buffer = noiseBuf;
@@ -64,8 +64,11 @@
     if (!AU.on) return;
     var d = spatial(x, y, z);
     switch (name){
-      case 'chop': tone(d, 'square', 110, 60, 0.12, 0.25); burst(d, 'bandpass', 700, 1.5, 0.15, 0.5); break;
-      case 'treefall': burst(d, 'lowpass', 300, 0.7, 1.4, 0.6); tone(d, 'sawtooth', 80, 40, 1.0, 0.15); break;
+      case 'chop': tone(d, 'triangle', 150 + Math.random() * 30, 70, 0.14, 0.45); burst(d, 'bandpass', 900 + Math.random() * 300, 2, 0.09, 0.55); burst(d, 'lowpass', 400, 1, 0.2, 0.3, 0.02); break;
+      case 'thud': tone(d, 'sine', 120, 60, 0.12, 0.35); burst(d, 'lowpass', 500, 1, 0.08, 0.3); break;
+      case 'break': burst(d, 'bandpass', 1800, 1, 0.25, 0.5); tone(d, 'square', 600, 120, 0.2, 0.12); break;
+      case 'treeland': tone(d, 'sine', 70, 35, 0.6, 0.6); burst(d, 'lowpass', 250, 0.7, 0.9, 0.7); burst(d, 'highpass', 2500, 0.5, 0.5, 0.2, 0.05); break;
+      case 'treefall': for (var cr = 0; cr < 4; cr++) burst(d, 'bandpass', 1500 - cr * 250, 3, 0.07, 0.45, cr * 0.09); burst(d, 'highpass', 1800, 0.5, 1.2, 0.25, 0.3); tone(d, 'sawtooth', 90, 45, 1.1, 0.1, 0.2); break;
       case 'pickup': tone(d, 'square', 500, 900, 0.08, 0.12); break;
       case 'rustle': burst(d, 'highpass', 2000, 0.6, 0.35, 0.35); break;
       case 'stone': burst(d, 'highpass', 2500, 2, 0.06, 0.45); tone(d, 'square', 900, 500, 0.05, 0.1, 0.03); break;

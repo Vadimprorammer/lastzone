@@ -6,20 +6,24 @@
   LZ.U = {
     uSunDir: { value: new T.Vector3(0.3, 1, 0.2).normalize() },
     uSunCol: { value: new T.Color(0.9, 0.85, 0.7) },
-    uAmb: { value: new T.Color(0.45, 0.47, 0.52) },
+    uAmb: { value: new T.Color(0.45, 0.47, 0.52) },     // sky (upper hemisphere) ambient
+    uGndAmb: { value: new T.Color(0.25, 0.23, 0.2) },   // ground bounce ambient
     uFogCol: { value: new T.Color(0.6, 0.65, 0.7) },
     uFogNear: { value: 20 },
     uFogFar: { value: 140 },
-    uSnap: { value: 120 },
-    uAffine: { value: 1 },
+    uSnap: { value: 0 },            // 0 = off, otherwise grid factor relative to the real pixel grid
+    uSnapRes: { value: new T.Vector2(320, 240) },
+    uAffine: { value: 0 },
+    uSat: { value: 0.86 },
+    uDither: { value: 1 },
     uFirePos: { value: new T.Vector3(0, -999, 0) },
     uFireCol: { value: new T.Color(0, 0, 0) },
     uFireR: { value: 14 },
     uTime: { value: 0 }
   };
   var VS = [
-    'uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform float uSnap;',
-    'uniform vec3 uFirePos; uniform vec3 uFireCol; uniform float uFireR; uniform vec2 uUvOff; uniform float uEmis; uniform float uWave; uniform float uTime; uniform float uSway;',
+    'uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uGndAmb; uniform float uSnap; uniform vec2 uSnapRes;',
+    'uniform vec3 uFirePos; uniform vec3 uFireCol; uniform float uFireR; uniform vec2 uUvOff; uniform float uEmis; uniform float uWave; uniform float uTime; uniform float uSway; uniform float uAO;',
     'varying vec3 vCol; varying vec2 vUv; varying vec3 vAff; varying float vDist;',
     'void main(){',
     '  vec4 lp = vec4(position, 1.0); vec3 nrm = normal;',
@@ -27,8 +31,8 @@
     '    lp = instanceMatrix * lp; nrm = mat3(instanceMatrix) * nrm;',
     '  #endif',
     '  vec4 wp = modelMatrix * lp;',
-    '  if (uWave > 0.0) { wp.y += (sin(wp.x * 0.21 + uTime * 1.1) + cos(wp.z * 0.17 + uTime * 0.9)) * 0.18 * uWave; }',
-    '  if (uSway > 0.0) { float hgt = max(position.y - 1.5, 0.0); wp.x += sin(uTime * 1.6 + wp.z * 0.2) * hgt * 0.025 * uSway; wp.z += cos(uTime * 1.3 + wp.x * 0.2) * hgt * 0.02 * uSway; }',
+    '  if (uWave > 0.0) { wp.y += (sin(wp.x * 0.21 + uTime * 1.1) + cos(wp.z * 0.17 + uTime * 0.9)) * 0.15 * uWave; }',
+    '  if (uSway > 0.0) { float hgt = max(position.y - 1.5, 0.0); wp.x += sin(uTime * 1.3 + wp.z * 0.2) * hgt * 0.018 * uSway; wp.z += cos(uTime * 1.1 + wp.x * 0.2) * hgt * 0.014 * uSway; }',
     '  vec3 n = normalize(mat3(modelMatrix) * nrm);',
     '  vec3 c = vec3(1.0);',
     '  #ifdef USE_COLOR',
@@ -37,30 +41,37 @@
     '  #ifdef USE_INSTANCING_COLOR',
     '    c *= instanceColor;',
     '  #endif',
+    '  c *= mix(1.0, clamp(0.55 + position.y * 0.12, 0.55, 1.0), uAO);',
     '  float dif = max(dot(n, uSunDir), 0.0);',
-    '  vec3 light = uAmb + uSunCol * dif;',
+    '  vec3 light = mix(uGndAmb, uAmb, n.y * 0.5 + 0.5) + uSunCol * dif;',
     '  vec3 fd = uFirePos - wp.xyz; float fl = max(0.0, 1.0 - length(fd) / uFireR);',
     '  light += uFireCol * fl * fl * (0.55 + 0.45 * max(dot(n, normalize(fd + vec3(0.0001))), 0.0));',
     '  vCol = c * mix(light, vec3(1.0), uEmis);',
     '  vec4 mv = viewMatrix * wp;',
     '  vDist = length(mv.xyz);',
     '  vec4 cp = projectionMatrix * mv;',
-    '  if (uSnap > 0.0 && cp.w > 0.05) { vec2 s = vec2(uSnap, uSnap * 0.75); cp.xy = floor(cp.xy / cp.w * s + 0.5) / s * cp.w; }',
+    '  if (uSnap > 0.0 && cp.w > 1.0) { vec2 s = uSnapRes * uSnap; cp.xy = floor(cp.xy / cp.w * s + 0.5) / s * cp.w; }',
     '  vUv = uv + uUvOff;',
     '  vAff = vec3(vUv * cp.w, cp.w);',
     '  gl_Position = cp;',
     '}'].join('\n');
   var FS = [
     'uniform sampler2D map; uniform vec3 uFogCol; uniform float uFogNear; uniform float uFogFar;',
-    'uniform float uAffine; uniform float uAffK; uniform float uOpacity;',
+    'uniform float uAffine; uniform float uAffK; uniform float uOpacity; uniform float uSat; uniform float uDither;',
     'varying vec3 vCol; varying vec2 vUv; varying vec3 vAff; varying float vDist;',
     'void main(){',
-    '  vec2 uv = mix(vUv, vAff.xy / vAff.z, uAffine * uAffK);',
+    '  float ak = uAffine * uAffK;',
+    '  vec2 uv = ak > 0.0 ? mix(vUv, vAff.xy / vAff.z, ak * smoothstep(3.0, 9.0, vAff.z)) : vUv;',
     '  vec4 t = texture2D(map, uv);',
     '  if (t.a < 0.5) discard;',
     '  vec3 col = vCol * t.rgb;',
-    '  float f = smoothstep(uFogNear, uFogFar, vDist);',
+    '  float l = dot(col, vec3(0.299, 0.587, 0.114));',
+    '  col = mix(vec3(l), col, uSat);',
+    '  float f = smoothstep(uFogNear, uFogFar, vDist); f = f * f * (3.0 - 2.0 * f);',
     '  col = mix(col, uFogCol, f);',
+    '  vec2 fc = floor(mod(gl_FragCoord.xy, 2.0));',
+    '  float d = mod(fc.x * 2.0 + fc.y * 3.0, 4.0) * 0.25 - 0.375;',
+    '  col += d * uDither / 31.0;',
     '  col = floor(col * 31.0 + 0.5) / 31.0;',
     '  gl_FragColor = vec4(col, uOpacity);',
     '}'].join('\n');
@@ -75,6 +86,7 @@
     u.uWave = { value: o.wave || 0 };
     u.uSway = { value: o.sway || 0 };
     u.uAffK = { value: o.affine === undefined ? 1 : o.affine };
+    u.uAO = { value: o.ao || 0 };
     u.uOpacity = { value: o.opacity === undefined ? 1 : o.opacity };
     var m = new T.ShaderMaterial({
       uniforms: u, vertexShader: VS, fragmentShader: FS, vertexColors: true,
@@ -105,11 +117,11 @@
   LZ.initTextures = function(){
     var tex = LZ.tex = {};
     tex.white = makeTex(4, function(ctx){ ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 4, 4); });
-    tex.grain = makeTex(32, function(ctx, s, r){ noisePix(ctx, s, r, 195, 255); }, 2);
+    tex.grain = makeTex(32, function(ctx, s, r){ noisePix(ctx, s, r, 218, 250); }, 2);
     tex.terrain = makeTex(64, function(ctx, s, r){
-      noisePix(ctx, s, r, 190, 250);
-      for (var i = 0; i < 40; i++){ ctx.fillStyle = 'rgba(0,0,0,' + (0.05 + r() * 0.08) + ')'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 2 + Math.floor(r() * 4), 1 + Math.floor(r() * 3)); }
-      for (i = 0; i < 30; i++){ ctx.fillStyle = 'rgba(255,255,255,' + (0.06 + r() * 0.08) + ')'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 1 + Math.floor(r() * 2), 1); }
+      noisePix(ctx, s, r, 212, 246);
+      for (var i = 0; i < 40; i++){ ctx.fillStyle = 'rgba(0,0,0,' + (0.03 + r() * 0.05) + ')'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 2 + Math.floor(r() * 4), 1 + Math.floor(r() * 3)); }
+      for (i = 0; i < 30; i++){ ctx.fillStyle = 'rgba(255,255,255,' + (0.04 + r() * 0.05) + ')'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 1 + Math.floor(r() * 2), 1); }
     }, 3);
     tex.plank = makeTex(32, function(ctx, s, r){
       noisePix(ctx, s, r, 200, 245);
@@ -121,16 +133,16 @@
       for (var i = 0; i < 26; i++){ ctx.fillStyle = 'rgba(' + (120 + r() * 60 | 0) + ',' + (50 + r() * 30 | 0) + ',20,' + (0.3 + r() * 0.4) + ')'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 1 + Math.floor(r() * 5), 1 + Math.floor(r() * 4)); }
     }, 5);
     tex.rock = makeTex(32, function(ctx, s, r){
-      noisePix(ctx, s, r, 170, 250);
-      for (var i = 0; i < 14; i++){ ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 1 + Math.floor(r() * 6), 1); }
+      noisePix(ctx, s, r, 196, 246);
+      for (var i = 0; i < 14; i++){ ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 1 + Math.floor(r() * 6), 1); }
     }, 6);
     tex.leaf = makeTex(32, function(ctx, s, r){
-      noisePix(ctx, s, r, 150, 255);
-      for (var i = 0; i < 40; i++){ ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 2, 1); }
+      noisePix(ctx, s, r, 190, 248);
+      for (var i = 0; i < 40; i++){ ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 2, 1); }
     }, 7);
     tex.water = makeTex(32, function(ctx, s, r){
-      noisePix(ctx, s, r, 200, 235);
-      for (var i = 0; i < 18; i++){ ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 3 + Math.floor(r() * 5), 1); }
+      noisePix(ctx, s, r, 214, 238);
+      for (var i = 0; i < 18; i++){ ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(Math.floor(r() * s), Math.floor(r() * s), 3 + Math.floor(r() * 5), 1); }
     }, 8);
     tex.road = makeTex(32, function(ctx, s, r){
       noisePix(ctx, s, r, 170, 225);
@@ -205,20 +217,20 @@
     var ico = function(rad){ return new T.IcosahedronGeometry(rad, 0); };
     var dode = function(rad){ return new T.DodecahedronGeometry(rad, 0); };
     var P = G.part;
-    M.pineHi = G.merge([P(cyl(0.18, 0.3, 2.4), 0x5a3d26, [0, 1.2, 0]), P(cone(2.3, 3.4), 0x2f5a2c, [0, 3.0, 0]), P(cone(1.8, 3.0), 0x356632, [0, 4.6, 0]), P(cone(1.15, 2.4), 0x3b6e36, [0, 6.1, 0])]);
-    M.pineLo = G.merge([P(cyl(0.2, 0.3, 2.2, 4), 0x5a3d26, [0, 1.1, 0]), P(cone(2.2, 6.0, 5), 0x315f2e, [0, 4.6, 0])]);
-    M.oakHi = G.merge([P(cyl(0.22, 0.35, 3.2), 0x6b4a30, [0, 1.6, 0]), P(cyl(0.08, 0.12, 1.6, 4), 0x6b4a30, [0.6, 3.0, 0], [0, 0, -0.8]), P(ico(2.3), 0x4e7d31, [0, 4.4, 0], null, [1, 0.85, 1]), P(ico(1.6), 0x5a8a36, [1.2, 3.8, 0.6]), P(ico(1.5), 0x46752c, [-1.1, 4.0, -0.5])]);
-    M.oakLo = G.merge([P(cyl(0.25, 0.35, 3.2, 4), 0x6b4a30, [0, 1.6, 0]), P(ico(2.6), 0x4e7d31, [0, 4.3, 0], null, [1, 0.85, 1])]);
+    M.pineHi = G.merge([P(cyl(0.18, 0.3, 2.4), 0x5a3d26, [0, 1.2, 0]), P(cone(2.3, 3.4), 0x34522f, [0, 3.0, 0]), P(cone(1.8, 3.0), 0x3a5a34, [0, 4.6, 0]), P(cone(1.15, 2.4), 0x41633a, [0, 6.1, 0])]);
+    M.pineLo = G.merge([P(cyl(0.2, 0.3, 2.2, 4), 0x5a3d26, [0, 1.1, 0]), P(cone(2.2, 6.0, 5), 0x37563a, [0, 4.6, 0])]);
+    M.oakHi = G.merge([P(cyl(0.22, 0.35, 3.2), 0x6b4a30, [0, 1.6, 0]), P(cyl(0.08, 0.12, 1.6, 4), 0x6b4a30, [0.6, 3.0, 0], [0, 0, -0.8]), P(ico(2.3), 0x55723a, [0, 4.4, 0], null, [1, 0.85, 1]), P(ico(1.6), 0x5f7c40, [1.2, 3.8, 0.6]), P(ico(1.5), 0x4c6a35, [-1.1, 4.0, -0.5])]);
+    M.oakLo = G.merge([P(cyl(0.25, 0.35, 3.2, 4), 0x6b4a30, [0, 1.6, 0]), P(ico(2.6), 0x55723a, [0, 4.3, 0], null, [1, 0.85, 1])]);
     M.dead = G.merge([P(cyl(0.12, 0.25, 4.5, 5), 0x6e6052, [0, 2.25, 0]), P(cyl(0.05, 0.09, 1.8, 4), 0x6e6052, [0.5, 3.0, 0], [0, 0, -0.9]), P(cyl(0.05, 0.08, 1.4, 4), 0x6e6052, [-0.4, 3.6, 0.2], [0.3, 0, 0.9])]);
-    M.bush = G.merge([P(ico(0.9), 0x3f6b2a, [0, 0.55, 0], null, [1, 0.75, 1]), P(ico(0.6), 0x4a7a30, [0.5, 0.45, 0.3])]);
+    M.bush = G.merge([P(ico(0.9), 0x47633a, [0, 0.55, 0], null, [1, 0.75, 1]), P(ico(0.6), 0x506c3c, [0.5, 0.45, 0.3])]);
     var berries = [];
-    for (var i = 0; i < 9; i++){ var a = i * 0.7; berries.push(G.box(0.14, 0.14, 0.14, 0xb0182a, [Math.cos(a) * 0.75, 0.4 + (i % 3) * 0.22, Math.sin(a) * 0.75], null, 0.2)); }
+    for (var i = 0; i < 9; i++){ var a = i * 0.7; berries.push(G.box(0.14, 0.14, 0.14, 0xa0283a, [Math.cos(a) * 0.75, 0.4 + (i % 3) * 0.22, Math.sin(a) * 0.75], null, 0.2)); }
     M.berries = G.merge(berries);
     M.rock = G.merge([P(dode(0.32), 0x8a8780, [0, 0.12, 0], null, [1, 0.6, 1])]);
     M.boulder = G.merge([P(dode(1.2), 0x7d7a72, [0, 0.5, 0], [0.3, 0.5, 0], [1.1, 0.8, 1]), P(dode(0.7), 0x6f6c66, [0.9, 0.25, 0.4])]);
-    M.mushroom = G.merge([P(cyl(0.05, 0.07, 0.25, 5), 0xe8dcc0, [0, 0.12, 0]), P(new T.ConeGeometry(0.2, 0.15, 7), 0x9a5a30, [0, 0.3, 0]), P(cyl(0.04, 0.05, 0.18, 5), 0xe8dcc0, [0.18, 0.09, 0.1]), P(new T.ConeGeometry(0.14, 0.1, 6), 0x8a4a28, [0.18, 0.21, 0.1])]);
+    M.mushroom = G.merge([P(cyl(0.05, 0.07, 0.25, 5), 0xe8dcc0, [0, 0.12, 0]), P(new T.ConeGeometry(0.2, 0.15, 7), 0x8a5a3a, [0, 0.3, 0]), P(cyl(0.04, 0.05, 0.18, 5), 0xe8dcc0, [0.18, 0.09, 0.1]), P(new T.ConeGeometry(0.14, 0.1, 6), 0x8a4a28, [0.18, 0.21, 0.1])]);
     var blades = [];
-    for (i = 0; i < 6; i++){ blades.push(P(new T.ConeGeometry(0.06, 0.9 + (i % 3) * 0.25, 3), i % 2 ? 0x9aa850 : 0x86a046, [Math.cos(i) * 0.15, 0.45, Math.sin(i) * 0.15], [Math.cos(i * 2) * 0.3, 0, Math.sin(i * 2) * 0.3])); }
+    for (i = 0; i < 6; i++){ blades.push(P(new T.ConeGeometry(0.06, 0.9 + (i % 3) * 0.25, 3), i % 2 ? 0x9a9f62 : 0x88955a, [Math.cos(i) * 0.15, 0.45, Math.sin(i) * 0.15], [Math.cos(i * 2) * 0.3, 0, Math.sin(i * 2) * 0.3])); }
     M.fiber = G.merge(blades);
     M.sticks = G.merge([P(cyl(0.04, 0.05, 1.2, 4), 0x6b4a2c, [0, 0.05, 0], [0, 0.3, Math.PI / 2]), P(cyl(0.04, 0.05, 1.0, 4), 0x5d3f24, [0.1, 0.09, 0.1], [0, -0.5, Math.PI / 2]), P(cyl(0.03, 0.04, 0.9, 4), 0x6b4a2c, [-0.1, 0.12, -0.05], [0, 1.2, Math.PI / 2])]);
     M.scrap = G.merge([G.box(0.6, 0.15, 0.4, 0x7a6a5a, [0, 0.07, 0], [0, 0.3, 0.1]), G.box(0.3, 0.3, 0.3, 0x8a5a3a, [0.3, 0.15, 0.2], [0.2, 0.6, 0]), P(cyl(0.12, 0.12, 0.5, 6), 0x6a6a6a, [-0.3, 0.12, 0.1], [0, 0, Math.PI / 2])], 1.5);
@@ -228,7 +240,8 @@
       return G.merge([G.colorize(g1, 0x6f8f3a, 0.2), G.colorize(g2, 0x7a9a40, 0.2)]);
     })();
     M.crate = G.merge([G.box(1.0, 0.7, 0.7, 0x5e6a3a, [0, 0.35, 0]), G.box(1.05, 0.08, 0.75, 0x4a5530, [0, 0.7, 0])], 1);
-    M.stash = G.merge([G.box(0.8, 0.5, 0.6, 0x6a4a2a, [0, 0.25, 0]), P(ico(0.5), 0x3f6b2a, [0.4, 0.3, 0.2], null, [1, 0.6, 1])], 1);
+    M.stash = G.merge([G.box(0.8, 0.5, 0.6, 0x6a4a2a, [0, 0.25, 0]), P(ico(0.5), 0x47633a, [0.4, 0.3, 0.2], null, [1, 0.6, 1])], 1);
+    M.stump = G.merge([P(cyl(0.3, 0.38, 0.45, 7), 0x5a4330, [0, 0.2, 0]), P(cyl(0.29, 0.29, 0.04, 7), 0xb89a70, [0, 0.44, 0], null, null, 0.03)]);
     M.carcass = G.merge([G.box(0.9, 0.35, 0.4, 0x6a4a3a, [0, 0.18, 0]), G.box(0.3, 0.25, 0.25, 0x5a3a2a, [0.55, 0.15, 0])]);
   };
 
