@@ -1,4 +1,4 @@
-# LAST ZONE Alpha 3.0 — браузерна 3D survival-гра (PS1 / Low Poly)
+# LAST ZONE Alpha 3.0.1 — браузерна 3D survival-гра (PS1 / Low Poly)
 
 > Повний посібник гравця: **GUIDE.md** (а також кнопка «Як грати» в меню). Перелік змін: **CHANGELOG.md**.
 

@@ -97,8 +97,8 @@
     var lp = { x: 0, y: 0 };
     look.addEventListener('pointerdown', function(e){
       if (IN.lookId !== null) return;
-      // ignore if starting on a button or hotbar slot
-      if (e.target.closest && (e.target.closest('.tb') || e.target.closest('.slot') || e.target.closest('#hotbar'))) return;
+      // ignore if starting on a button, hotbar, or any interactive UI control
+      if (e.target.closest && (e.target.closest('.tb') || e.target.closest('.slot') || e.target.closest('#hotbar') || e.target.closest('#tTop') || e.target.closest('#tRight') || e.target.closest('#joy'))) return;
       IN.lookId = e.pointerId; lp.x = e.clientX; lp.y = e.clientY;
       try { look.setPointerCapture(e.pointerId); } catch (err){}
       e.preventDefault();
@@ -115,14 +115,14 @@
     function btn(id, down, up, holdLook){
       var el = document.getElementById(id); if (!el) return;
       el.addEventListener('pointerdown', function(e){
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         el.classList.add('pressed');
         down();
         if (holdLook){
           IN.btnPointers[e.pointerId] = { el: el, lastX: e.clientX, lastY: e.clientY, moved: false };
           try { el.setPointerCapture(e.pointerId); } catch (err){}
         }
-      });
+      }, { capture: true });
       el.addEventListener('pointermove', function(e){
         var bp = IN.btnPointers[e.pointerId];
         if (!bp || bp.el !== el) return;
