@@ -156,7 +156,64 @@
     btn('tRot', function(){ act('rotate'); }, null, false);
     btn('tCancel', function(){ act('cancel'); }, null, false);
 
-    // Hotbar input lives in js/hotbar.js (Alpha 3.0): one Pointer Events handler per cell.
+    // ========== HOTBAR ONLY (Alpha 3.0) — independent per-slot Pointer Events ==========
+    // Does NOT touch movement, camera, attack, or other buttons.
+    IN.hotbarDebug = false; // set true or ?hbdebug=1 to show debug HUD
+    function setupHotbarTouch(){
+      if (IN._hbReady) return;
+      var hb = document.getElementById('hotbar');
+      if (!hb) return;
+      IN._hbReady = true;
+      var slots = hb.querySelectorAll('.slot.hslot');
+      function selectSlot(n, evType){
+        n = +n;
+        if (isNaN(n) || n < 0 || n > 5) return;
+        act('hotbar', n);
+        if (IN.hotbarDebug){
+          var d = document.getElementById('hbDebug');
+          if (d) d.textContent = 'slot=' + n + ' sel=' + (LZ.game ? LZ.game.sel : '?') + ' ev=' + evType;
+        }
+      }
+      for (var i = 0; i < slots.length; i++){
+        (function(slot){
+          var idx = +slot.getAttribute('data-i');
+          // Primary: pointerdown (works Safari iOS + Chrome Android)
+          slot.addEventListener('pointerdown', function(e){
+            // only primary button / touch / pen
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            try { e.stopImmediatePropagation(); } catch (err){}
+            slot.classList.add('pressed');
+            selectSlot(idx, e.pointerType || 'pointer');
+          }, { passive: false, capture: true });
+          slot.addEventListener('pointerup', function(e){
+            slot.classList.remove('pressed');
+          }, { passive: true });
+          slot.addEventListener('pointercancel', function(){ slot.classList.remove('pressed'); }, { passive: true });
+          // Fallback click for desktop / older WebKit
+          slot.addEventListener('click', function(e){
+            e.preventDefault();
+            e.stopPropagation();
+            selectSlot(idx, 'click');
+          }, true);
+        })(slots[i]);
+      }
+      // debug overlay
+      if (IN.hotbarDebug || /[?&]hbdebug=1/.test(location.search)){
+        IN.hotbarDebug = true;
+        var d = document.createElement('div');
+        d.id = 'hbDebug';
+        d.style.cssText = 'position:fixed;left:8px;top:8px;z-index:999;background:rgba(0,0,0,.75);color:#0f0;font:12px monospace;padding:4px 8px;pointer-events:none';
+        d.textContent = 'hb debug on';
+        document.body.appendChild(d);
+      }
+    }
+    // bind as soon as DOM is ready; slots are static in HTML now
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupHotbarTouch);
+    else setupHotbarTouch();
+    setTimeout(setupHotbarTouch, 50);
+    setTimeout(setupHotbarTouch, 400);
   };
   IN.setTouch = function(on){
     IN.touch = on; document.body.classList.toggle('touch', on);

@@ -19,14 +19,11 @@
     uFirePos: { value: new T.Vector3(0, -999, 0) },
     uFireCol: { value: new T.Color(0, 0, 0) },
     uFireR: { value: 14 },
-    uFire2Pos: { value: new T.Vector3(0, -999, 0) },  // Alpha 3.0: second nearest light (placed torches / fires)
-    uFire2Col: { value: new T.Color(0, 0, 0) },
-    uFire2R: { value: 12 },
     uTime: { value: 0 }
   };
   var VS = [
     'uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uGndAmb; uniform float uSnap; uniform vec2 uSnapRes;',
-    'uniform vec3 uFirePos; uniform vec3 uFireCol; uniform float uFireR; uniform vec3 uFire2Pos; uniform vec3 uFire2Col; uniform float uFire2R; uniform vec2 uUvOff; uniform float uEmis; uniform float uWave; uniform float uTime; uniform float uSway; uniform float uAO;',
+    'uniform vec3 uFirePos; uniform vec3 uFireCol; uniform float uFireR; uniform vec2 uUvOff; uniform float uEmis; uniform float uWave; uniform float uTime; uniform float uSway; uniform float uAO;',
     'varying vec3 vCol; varying vec2 vUv; varying vec3 vAff; varying float vDist;',
     'void main(){',
     '  vec4 lp = vec4(position, 1.0); vec3 nrm = normal;',
@@ -49,8 +46,6 @@
     '  vec3 light = mix(uGndAmb, uAmb, n.y * 0.5 + 0.5) + uSunCol * dif;',
     '  vec3 fd = uFirePos - wp.xyz; float fl = max(0.0, 1.0 - length(fd) / uFireR);',
     '  light += uFireCol * fl * fl * (0.55 + 0.45 * max(dot(n, normalize(fd + vec3(0.0001))), 0.0));',
-    '  vec3 fd2 = uFire2Pos - wp.xyz; float fl2 = max(0.0, 1.0 - length(fd2) / uFire2R);',
-    '  light += uFire2Col * fl2 * fl2 * (0.55 + 0.45 * max(dot(n, normalize(fd2 + vec3(0.0001))), 0.0));',
     '  vCol = c * mix(light, vec3(1.0), uEmis);',
     '  vec4 mv = viewMatrix * wp;',
     '  vDist = length(mv.xyz);',
@@ -247,21 +242,7 @@
     M.crate = G.merge([G.box(1.0, 0.7, 0.7, 0x5e6a3a, [0, 0.35, 0]), G.box(1.05, 0.08, 0.75, 0x4a5530, [0, 0.7, 0])], 1);
     M.stash = G.merge([G.box(0.8, 0.5, 0.6, 0x6a4a2a, [0, 0.25, 0]), P(ico(0.5), 0x47633a, [0.4, 0.3, 0.2], null, [1, 0.6, 1])], 1);
     M.stump = G.merge([P(cyl(0.3, 0.38, 0.45, 7), 0x5a4330, [0, 0.2, 0]), P(cyl(0.29, 0.29, 0.04, 7), 0xb89a70, [0, 0.44, 0], null, null, 0.03)]);
-    // Alpha 3.0 resources and props
-    M.flint = G.merge([P(dode(0.26), 0x4a4e58, [0, 0.1, 0], [0.4, 0.2, 0], [1.2, 0.6, 0.9]), P(dode(0.16), 0x5e6470, [0.22, 0.08, 0.1], null, [1, 0.7, 1]), G.box(0.08, 0.05, 0.12, 0xd8dce0, [-0.05, 0.2, 0.05], [0.3, 0.5, 0])]);
-    var herb = [];
-    for (i = 0; i < 7; i++){ var ha = i * 0.9; herb.push(P(new T.ConeGeometry(0.05, 0.45 + (i % 3) * 0.12, 3), 0x4f8a3c, [Math.cos(ha) * 0.12, 0.22, Math.sin(ha) * 0.12], [Math.cos(ha) * 0.3, 0, Math.sin(ha) * 0.3])); }
-    for (i = 0; i < 4; i++){ var hb = i * 1.6; herb.push(G.box(0.07, 0.07, 0.07, 0xd8d060, [Math.cos(hb) * 0.14, 0.48 + (i % 2) * 0.1, Math.sin(hb) * 0.14], null, 0.1)); }
-    M.herb = G.merge(herb);
-    M.backpack = G.merge([G.box(0.55, 0.65, 0.32, 0x4a5a3a, [0, 0.33, 0]), G.box(0.5, 0.2, 0.36, 0x3e4c30, [0, 0.6, 0.02]), G.box(0.4, 0.25, 0.1, 0x3a4a2c, [0, 0.26, 0.2]), G.box(0.06, 0.5, 0.04, 0x2a2a20, [-0.15, 0.35, -0.18]), G.box(0.06, 0.5, 0.04, 0x2a2a20, [0.15, 0.35, -0.18])], 1);
-    M.brokenCrate = G.merge([G.box(1.0, 0.35, 0.7, 0x6a5a3a, [0, 0.18, 0]), G.box(0.9, 0.06, 0.25, 0x7a6a44, [0.2, 0.4, 0.5], [0.5, 0.3, 0.2]), G.box(0.8, 0.06, 0.2, 0x7a6a44, [-0.6, 0.05, -0.3], [0, 0.8, 0])], 1);
-    M.note = G.merge([G.box(0.22, 0.01, 0.3, 0xe8e0c8, [0, 0.02, 0], [0, 0.3, 0], 0.02), P(dode(0.12), 0x7a7870, [0.1, 0.08, -0.1])]);
-    M.oddItem = G.merge([P(new T.OctahedronGeometry(0.22, 0), 0x6ac0c8, [0, 0.3, 0]), P(cyl(0.18, 0.24, 0.1, 6), 0x5a5a5a, [0, 0.05, 0])]);
-    M.traces = G.merge([P(cyl(0.5, 0.55, 0.06, 7), 0x2a2420, [0, 0.03, 0]), P(cyl(0.05, 0.05, 0.8, 4), 0x3a2a1a, [0.1, 0.08, 0], [0, 0.4, Math.PI / 2]), P(cyl(0.05, 0.05, 0.7, 4), 0x3a2a1a, [-0.1, 0.1, 0.1], [0, -0.7, Math.PI / 2]), G.box(0.22, 0.01, 0.3, 0xe8e0c8, [0.8, 0.02, 0.3], [0, 0.4, 0], 0.02)]);
-    var fp = new T.PlaneGeometry(0.16, 0.24); fp.rotateX(-Math.PI / 2); M.footprint = G.merge([G.colorize(fp, 0x2a2218, 0.05)]);
-    M.cot = G.merge([G.box(0.8, 0.1, 1.9, 0x4a5a34, [0, 0.42, 0]), G.box(0.06, 0.4, 0.06, 0x3a3a30, [-0.36, 0.2, -0.88]), G.box(0.06, 0.4, 0.06, 0x3a3a30, [0.36, 0.2, -0.88]), G.box(0.06, 0.4, 0.06, 0x3a3a30, [-0.36, 0.2, 0.88]), G.box(0.06, 0.4, 0.06, 0x3a3a30, [0.36, 0.2, 0.88]), G.box(0.5, 0.1, 0.3, 0x6a7050, [0, 0.52, -0.7])], 1);
     M.carcass = G.merge([G.box(0.9, 0.35, 0.4, 0x6a4a3a, [0, 0.18, 0]), G.box(0.3, 0.25, 0.25, 0x5a3a2a, [0.55, 0.15, 0])]);
-    for (var mk in M) if (M[mk]) M[mk]._shared = true;
   };
 
   // ---------- big static builders ----------
@@ -319,46 +300,25 @@
     for (var i = 0; i < 4; i++) parts.push(G.box(3.0, 0.08, 0.08, lc, [0, 1.5 + i * 1.3, 1.3], [0, 0, (i % 2 ? 0.6 : -0.6)]));
     return G.merge(parts, 0.8);
   };
-  // Alpha 3.0: walk-in military tent. Open front (+z), closed back, vertical side walls + pitched roof.
-  // Interior is real geometry seen through the opening; inner faces are double-built (no invisible walls).
-  LZ.TENT = { hw: 2.0, hl: 2.5, wallH: 1.6, ridge: 3.0 };
+  // Military tent: open front entrance so the player can walk inside (same world, no loading)
   LZ.buildMilTent = function(){
-    var parts = [], P = G.part, C = 0x4a5a34, Ci = 0x3a4628, t = LZ.TENT, hw = t.hw, hl = t.hl;
-    function quad(a, b, c, d, col){ // two triangles, both faces (outer + inner)
-      var g = new T.BufferGeometry();
-      var v = [a, b, c, a, c, d, a, c, b, a, d, c], arr = [];
-      v.forEach(function(p){ arr.push(p[0], p[1], p[2]); });
-      g.setAttribute('position', new T.BufferAttribute(new Float32Array(arr), 3));
-      g.setAttribute('uv', new T.BufferAttribute(new Float32Array(arr.length / 3 * 2), 2));
-      var pg = P(g, col, null, null, null, 0.06);
-      // inner side darker
-      var cl = pg.attributes.color.array; for (var i = 18; i < cl.length; i++) cl[i] *= 0.72;
-      return pg;
-    }
-    var W0 = t.wallH, R = t.ridge;
-    parts.push(quad([-hw, 0, -hl], [-hw, 0, hl], [-hw, W0, hl], [-hw, W0, -hl], C));       // left wall
-    parts.push(quad([hw, 0, hl], [hw, 0, -hl], [hw, W0, -hl], [hw, W0, hl], C));            // right wall
-    parts.push(quad([-hw, W0, -hl], [-hw, W0, hl], [0, R, hl], [0, R, -hl], C));            // roof left
-    parts.push(quad([0, R, -hl], [0, R, hl], [hw, W0, hl], [hw, W0, -hl], C));              // roof right
-    parts.push(quad([hw, 0, -hl], [-hw, 0, -hl], [-hw, W0, -hl], [hw, W0, -hl], Ci));       // back wall
-    var gb = new T.BufferGeometry(), gv = new Float32Array([-hw, W0, -hl, hw, W0, -hl, 0, R, -hl, -hw, W0, -hl, 0, R, -hl, hw, W0, -hl]);
-    gb.setAttribute('position', new T.BufferAttribute(gv, 3)); gb.setAttribute('uv', new T.BufferAttribute(new Float32Array(12), 2)); parts.push(P(gb, Ci, null, null, null, 0.05));
-    // front gable above the entrance (opening 2.6 m wide, 2.1 m high stays free)
-    var gf = new T.BufferGeometry(), fv = new Float32Array([-hw, W0, hl, 0, R, hl, hw, W0, hl, -hw, W0, hl, hw, W0, hl, 0, R, hl]);
-    gf.setAttribute('position', new T.BufferAttribute(fv, 3)); gf.setAttribute('uv', new T.BufferAttribute(new Float32Array(12), 2)); parts.push(P(gf, C, [0, 0.35, 0], null, [1, 0.75, 1], 0.05));
-    parts.push(quad([-hw, 0, hl], [-1.3, 0, hl], [-1.3, W0, hl], [-hw, W0, hl], C));
-    parts.push(quad([1.3, 0, hl], [hw, 0, hl], [hw, W0, hl], [1.3, W0, hl], C));
-    // rolled door flaps, ridge pole, poles, groundsheet
-    parts.push(P(new T.CylinderGeometry(0.12, 0.12, 2.0, 6), 0x3e4a2c, [-1.42, 1.0, hl + 0.08]));
-    parts.push(P(new T.CylinderGeometry(0.12, 0.12, 2.0, 6), 0x3e4a2c, [1.42, 1.0, hl + 0.08]));
-    parts.push(P(new T.CylinderGeometry(0.04, 0.04, 2 * hl + 0.2, 5), 0x5a4a30, [0, R - 0.05, 0], [Math.PI / 2, 0, 0]));
-    parts.push(G.box(0.08, R, 0.08, 0x5a4a30, [0, R / 2, hl - 0.1])); parts.push(G.box(0.08, R, 0.08, 0x5a4a30, [0, R / 2, -hl + 0.1]));
-    parts.push(G.box(2 * hw - 0.1, 0.03, 2 * hl - 0.1, 0x3a3a2a, [0, 0.02, 0], null, 0.04));
-    parts.push(G.box(0.8, 0.06, 0.06, 0x2a2a20, [-hw - 0.4, 0.05, hl + 0.3], [0, 0.5, 0])); parts.push(G.box(0.8, 0.06, 0.06, 0x2a2a20, [hw + 0.4, 0.05, hl + 0.3], [0, -0.5, 0]));
-    return G.merge(parts, 0.6);
+    var parts = [], P = G.part, c = 0x4a5a34, dark = 0x3a4a28;
+    // A-frame roof panels (left / right) — leave +Z side open as entrance
+    parts.push(G.box(0.08, 2.2, 3.6, c, [-1.05, 1.35, -0.2], [0, 0, 0.55]));
+    parts.push(G.box(0.08, 2.2, 3.6, c, [1.05, 1.35, -0.2], [0, 0, -0.55]));
+    // ridge pole
+    parts.push(P(new T.CylinderGeometry(0.05, 0.05, 3.8, 5), 0x5a4a30, [0, 2.35, -0.15], [Math.PI / 2, 0, 0]));
+    // back wall (closed)
+    parts.push(G.box(2.0, 1.6, 0.08, dark, [0, 0.9, -1.9]));
+    // side ground flaps
+    parts.push(G.box(0.15, 0.08, 3.4, 0x5a4a28, [-1.15, 0.06, -0.15]));
+    parts.push(G.box(0.15, 0.08, 3.4, 0x5a4a28, [1.15, 0.06, -0.15]));
+    // corner stakes
+    [[-1.2, -1.8], [1.2, -1.8], [-1.2, 1.5], [1.2, 1.5]].forEach(function(p){
+      parts.push(P(new T.CylinderGeometry(0.04, 0.04, 1.1, 5), 0x4a3a22, [p[0], 0.55, p[1]]));
+    });
+    return G.merge(parts, 0.55);
   };
-  // collider boxes of the tent in local space [cx, cz, hx, hz]; front stays open
-  LZ.tentColliders = function(){ var t = LZ.TENT; return [[-t.hw, 0, 0.08, t.hl], [t.hw, 0, 0.08, t.hl], [0, -t.hl, t.hw, 0.08], [-1.65, t.hl, 0.35, 0.1], [1.65, t.hl, 0.35, 0.1]]; };
   LZ.buildCaveTunnel = function(len){
     var parts = [], P = G.part, R = 3.6;
     var g = new T.CylinderGeometry(R, R, len + 2, 9, 4, true, Math.PI / 2, Math.PI);

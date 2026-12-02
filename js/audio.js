@@ -1,4 +1,4 @@
-/* LAST ZONE - procedural WebAudio: ambience, footsteps, spatial effects (no audio files). Alpha 3.0: rain, thunder, doors, bars, night sounds */
+/* LAST ZONE - procedural WebAudio: ambience, footsteps, spatial effects (no audio files) */
 'use strict';
 (function(){
   var AU = LZ.audio = { ctx: null, vol: 0.8, on: false };
@@ -14,7 +14,6 @@
     // ambience loops
     AU.wind = loopNoise('bandpass', 420, 0.6); AU.sea = loopNoise('lowpass', 480, 0.7, true); AU.leaves = loopNoise('highpass', 2600, 0.5);
     AU.stream = loopNoise('bandpass', 1300, 0.8, true); AU.fire = loopNoise('bandpass', 2200, 1.5, true);
-    AU.rain = loopNoise('highpass', 1800, 0.4); AU.rainLow = loopNoise('lowpass', 700, 0.5);
     // crickets: amplitude-modulated high tone
     var o = C.createOscillator(); o.type = 'square'; o.frequency.value = 4300;
     var am = C.createGain(); am.gain.value = 0; var lfo = C.createOscillator(); lfo.frequency.value = 22; var lg = C.createGain(); lg.gain.value = 0.5;
@@ -35,7 +34,7 @@
   AU.setVolume = function(v){ AU.vol = v; if (master) master.gain.value = v; };
   AU.stopAmbience = function(){
     if (!AU.on) return;
-    var nodes = [AU.wind, AU.sea, AU.leaves, AU.stream, AU.fire, AU.rain, AU.rainLow];
+    var nodes = [AU.wind, AU.sea, AU.leaves, AU.stream, AU.fire];
     nodes.forEach(function(n){ if (n && n.g) n.g.gain.setTargetAtTime(0, now(), 0.15); });
     if (AU.crick) AU.crick.gain.setTargetAtTime(0, now(), 0.2);
     AU.birdT = 99; AU.owlT = 99;
@@ -102,15 +101,6 @@
       case 'ignite': burst(d, 'bandpass', 2500, 0.8, 0.5, 0.4); break;
       case 'sleep': tone(master, 'sine', 300, 150, 1.5, 0.1); break;
       case 'loot': tone(d, 'triangle', 300, 300, 0.1, 0.15); tone(d, 'triangle', 450, 450, 0.15, 0.15, 0.1); break;
-      case 'door_open': tone(d, 'sawtooth', 210, 300, 0.35, 0.05, 0, [7, 18]); burst(d, 'lowpass', 600, 1, 0.12, 0.2); break;
-      case 'door_close': tone(d, 'triangle', 110, 60, 0.15, 0.4); burst(d, 'lowpass', 500, 1, 0.1, 0.45); break;
-      case 'bar': burst(d, 'bandpass', 1200, 2, 0.18, 0.35); tone(d, 'triangle', 180, 120, 0.12, 0.3, 0.16); break;
-      case 'bang': for (i = 0; i < 3; i++){ tone(d, 'sine', 95, 50, 0.18, 0.55, i * 0.32); burst(d, 'lowpass', 400, 1, 0.12, 0.5, i * 0.32); } break;
-      case 'knock': for (i = 0; i < 3; i++) tone(d, 'triangle', 260, 180, 0.07, 0.3, i * 0.22); break;
-      case 'scratch': for (i = 0; i < 4; i++) burst(d, 'bandpass', 2600 + Math.random() * 900, 3, 0.09, 0.25, i * 0.11); break;
-      case 'whisper': burst(d, 'bandpass', 1500 + Math.random() * 800, 4, 0.9, 0.08); burst(d, 'bandpass', 2400, 5, 0.6, 0.06, 0.5); break;
-      case 'branch': burst(d, 'bandpass', 1900, 2, 0.05, 0.5); burst(d, 'highpass', 2600, 1, 0.08, 0.25, 0.05); break;
-      case 'thunder': burst(master, 'lowpass', 160, 0.6, 2.8, 0.9); burst(master, 'lowpass', 420, 0.7, 1.2, 0.5, 0.05); tone(master, 'sine', 55, 30, 2.2, 0.35); break;
     }
   };
   // per-frame listener + ambience mix
@@ -134,11 +124,7 @@
     setG(AU.fire.g, Math.max(0, 1 - env.fireD / 12) * 0.25, 0.3);
     if (AU.fire.pan) AU.fire.pan.pan.setTargetAtTime(env.firePan || 0, now(), 0.3);
     if (Math.random() < 0.3 && env.fireD < 10) burst(master, 'highpass', 3000, 1, 0.03, 0.12 * (1 - env.fireD / 12));
-    setG(AU.crick, env.night && !env.cave && !(env.rain > 0.2) ? 0.012 * (1 - env.alt01) : 0, 2);
-    // weather: rain on leaves/ground (muffled under a roof), extra wind in storms
-    var rn = env.rain || 0, roofK = env.roofed ? 0.45 : 1;
-    if (AU.rain){ setG(AU.rain.g, env.cave ? 0 : rn * 0.16 * roofK, 1.2); setG(AU.rainLow.g, env.cave ? 0 : rn * 0.12 * (env.roofed ? 1.3 : 1), 1.2); }
-    if (env.windBoost) setG(AU.wind.g, (0.15 + 0.25 * gust) * (env.cave ? 0.3 : 1) * (env.roofed ? 0.6 : 1), 0.8);
+    setG(AU.crick, env.night && !env.cave ? 0.012 * (1 - env.alt01) : 0, 2);
     AU.birdT -= t; AU.owlT -= t;
     if (AU.birdT <= 0){ AU.birdT = 1.5 + Math.random() * 5; if (!env.night && env.forest > 0.2 && !env.cave){ var a = Math.random() * 6.28, r = 8 + Math.random() * 25; AU.sfx('chirp', p.x + Math.cos(a) * r, p.y + 5, p.z + Math.sin(a) * r); } }
     if (AU.owlT <= 0){ AU.owlT = 25 + Math.random() * 40; if (env.night && env.forest > 0.2){ var a2 = Math.random() * 6.28; AU.sfx('owl', p.x + Math.cos(a2) * 30, p.y + 8, p.z + Math.sin(a2) * 30); } }

@@ -1,4 +1,4 @@
-/* LAST ZONE - DOM user interface: HUD, inventory, crafting, building, storage, map, menus (Alpha 3.0, русский интерфейс) */
+/* LAST ZONE - DOM user interface: HUD, inventory, crafting, building, storage, map, menus */
 'use strict';
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -10,18 +10,28 @@
 
   UI.init = function(){
     // stats
-    var stats = [['hp', '❤', 'Здоровье'], ['food', '🍖', 'Голод'], ['water', '💧', 'Жажда'], ['stam', '⚡', 'Выносливость'], ['energy', '☾', 'Энергия'], ['temp', '🌡', 'Температура']];
+    var stats = [['hp', '❤', 'Здоровʼя'], ['food', '🍖', 'Голод'], ['water', '💧', 'Спрага'], ['stam', '⚡', 'Выносливость'], ['energy', '☾', 'Энергия'], ['temp', '🌡', 'Температура']];
     var sc = $('stats');
     stats.forEach(function(s){
       var row = el('div', 'stat s-' + s[0]); row.title = s[2];
       row.innerHTML = '<span class="si">' + s[1] + '</span><div class="bar"><div class="fill"></div></div><span class="sv"></span>';
       sc.appendChild(row); UI['st_' + s[0]] = { fill: row.querySelector('.fill'), val: row.querySelector('.sv'), row: row };
     });
-    // hotbar: separate module with its own input handling (js/hotbar.js)
-    var i;
-    LZ.Hotbar.init(); UI.hot = LZ.Hotbar.slots;
+    // hotbar — slots are static buttons in HTML (Alpha 3.0); only fill + select styling
+    UI.hot = [];
+    for (var i = 0; i < 6; i++){
+      var s = document.getElementById('hb' + i);
+      if (!s){
+        // fallback if HTML missing
+        s = slotEl('p', i); s.classList.add('hslot'); s.id = 'hb' + i;
+        s.insertAdjacentHTML('beforeend', '<span class="key">' + (i + 1) + '</span>');
+        $('hotbar').appendChild(s);
+      }
+      s.dataset.c = 'p'; s.dataset.i = String(i);
+      UI.hot.push(s);
+    }
     // compass
-    var cs = $('compassStrip'), dirs = ['С', '·', 'СВ', '·', 'В', '·', 'ЮВ', '·', 'Ю', '·', 'ЮЗ', '·', 'З', '·', 'СЗ', '·'];
+    var cs = $('compassStrip'), dirs = ['Пн', '·', 'ПнСх', '·', 'Сх', '·', 'ПдСх', '·', 'Пд', '·', 'ПдЗх', '·', 'Зх', '·', 'ПнЗх', '·'];
     var html = ''; for (var r = 0; r < 3; r++) dirs.forEach(function(d){ html += '<span>' + d + '</span>'; });
     cs.innerHTML = html;
     // inventory panel
@@ -93,8 +103,8 @@
     UI.sel = { c: c, i: i }; LZ.audio.sfx('click'); UI.refreshInv();
   }
   UI.refreshInv = function(){
-    var inv = LZ.game.inv;
-    LZ.Hotbar.render(fillSlot);
+    var inv = LZ.game.inv, sel = LZ.game.sel;
+    for (var i = 0; i < 6; i++){ fillSlot(UI.hot[i], inv.slots[i]); UI.hot[i].classList.toggle('sel', i === sel); }
     if (UI.open === 'inv'){
       UI.invSlots.forEach(function(s, k){
         var it = inv.slots[k]; fillSlot(s, it);
@@ -112,18 +122,18 @@
   };
   UI.details = function(){
     var box = $('invDetails'), inv = LZ.game.inv;
-    if (!UI.sel || UI.sel.c !== 'p' || !inv.slots[UI.sel.i]){ box.innerHTML = '<div class="muted">Выберите предмет. Перетащите его или коснитесь двух ячеек, чтобы переместить. Ячейки 1-6 - панель быстрого доступа.</div>'; return; }
+    if (!UI.sel || UI.sel.c !== 'p' || !inv.slots[UI.sel.i]){ box.innerHTML = '<div class="muted">Выберите предмет. Перетащите или коснитесь двух ячеек, чтобы переместить. Ячейки 1–6 — панель быстрого доступа.</div>'; return; }
     var it = inv.slots[UI.sel.i], def = I[it.id];
     var h = '<div class="dt"><img src="' + LZ.icon(it.id) + '"><div><b>' + def.n + '</b><div class="muted">' + LZ.CATS[def.cat] + (it.n > 1 ? ' · ' + it.n + ' шт.' : '') + (it.d !== undefined ? ' · прочность ' + Math.ceil(it.d) + '/' + def.tool.dur : '') + '</div></div></div><p>' + def.d + '</p>';
-    if (LZ.SOURCES[it.id]) h += '<div class="src">Где взять: ' + LZ.SOURCES[it.id] + '</div>';
-    if (def.use){ var u = def.use, eff = []; if (u.hunger) eff.push('+' + u.hunger + ' сытость'); if (u.thirst) eff.push('+' + u.thirst + ' вода'); if (u.hp) eff.push('+' + u.hp + ' здоровье'); if (u.risk) eff.push('риск отравления'); if (u.read) eff.push('можно прочитать'); if (u.map) eff.push('открывает место на карте'); h += '<div class="muted">' + eff.join(', ') + '</div>'; }
+    if (LZ.SOURCES[it.id]) h += '<div class="src">Де взяти: ' + LZ.SOURCES[it.id] + '</div>';
+    if (def.use){ var u = def.use, eff = []; if (u.hunger) eff.push('+' + u.hunger + ' сытость'); if (u.thirst) eff.push('+' + u.thirst + ' вода'); if (u.hp) eff.push('+' + u.hp + ' здоровʼя'); if (u.risk) eff.push('риск отравления'); h += '<div class="muted">' + eff.join(', ') + '</div>'; }
     h += '<div class="btns">';
-    if (def.use) h += '<button data-a="use">' + (def.use.read ? 'Прочитать' : def.use.map ? 'Изучить карту' : def.cat === 'med' ? 'Применить' : (def.use.thirst > def.use.hunger || (def.use.thirst && !def.use.hunger) ? 'Выпить' : 'Съесть')) + '</button>';
+    if (def.use) h += '<button data-a="use">' + (def.cat === 'med' ? 'Застосувати' : (def.use.thirst > def.use.hunger || (def.use.thirst && !def.use.hunger) ? 'Випити' : 'Зʼїсти')) + '</button>';
     if (def.build) h += '<button data-a="place">Разместить</button>';
     if (UI.sel.i >= 6) h += '<button data-a="tohot">На панель</button>';
-    else h += '<button data-a="equip">Взять в руки</button>';
+    else h += '<button data-a="equip">Взяти в руки</button>';
     if (it.n > 1) h += '<button data-a="split">Разделить</button>';
-    h += '<button data-a="drop" class="danger">Выбросить</button></div>';
+    h += '<button data-a="drop" class="danger">Викинути</button></div>';
     box.innerHTML = h;
     box.querySelectorAll('button').forEach(function(b){ b.addEventListener('click', function(){ UI.itemAction(b.dataset.a); }); });
   };
@@ -132,80 +142,60 @@
     LZ.audio.sfx('click');
     if (a === 'use'){ LZ.game.consume(i); }
     if (a === 'place'){ UI.closeAll(); LZ.Build.start(i); }
-    if (a === 'equip'){ UI.closeAll(); LZ.Hotbar.select(i, 'menu'); return; }
+    if (a === 'equip'){ LZ.game.sel = i; UI.closeAll(); }
     if (a === 'tohot'){ var t = LZ.game.sel; inv.move(i, t); UI.sel = { c: 'p', i: t }; }
     if (a === 'split'){ var f = inv.firstFree(); if (f >= 0){ var h = Math.floor(it.n / 2); it.n -= h; inv.slots[f] = { id: it.id, n: h }; } }
-    if (a === 'drop'){ inv.slots[i] = null; UI.sel = null; UI.notify(null, 'Выброшено: ' + I[it.id].n); }
+    if (a === 'drop'){ inv.slots[i] = null; UI.sel = null; UI.notify(null, 'Викинуто: ' + I[it.id].n); }
     LZ.game.dirty = true; UI.refreshInv();
   };
   // ---------- crafting ----------
-  var ST_LABEL = { fire: '🔥 Костёр', workbench: '🔨 Верстак', workshop: '🛠 Рабочий стол' };
-  function toolOk(r){ return !r.tool || LZ.game.inv.hasTool(r.tool); }
-  UI.toolName = function(k){ return { hammer: 'молоток', axe: 'топор', pick: 'кирка' }[k] || k; };
   UI.renderCraft = function(){
     var list = $('craftList'), inv = LZ.game.inv, st = LZ.game.stations(), h = '';
     LZ.RECIPES.forEach(function(r, idx){
       if (UI.craftFilter && r.st !== UI.craftFilter) return;
-      var def = I[r.out], can = inv.has(r.req), stOk = !r.st || st[r.st], tOk = toolOk(r);
+      var def = I[r.out], can = inv.has(r.req), stOk = !r.st || st[r.st];
       var req = Object.keys(r.req).map(function(k){ var have = inv.count(k); return '<span class="req ' + (have >= r.req[k] ? 'ok' : 'no') + '" title="' + (LZ.SOURCES[k] || '') + '"><img src="' + LZ.icon(k) + '">' + I[k].n + ' ' + have + '/' + r.req[k] + '</span>'; }).join('');
       var miss = Object.keys(r.req).filter(function(k){ return inv.count(k) < r.req[k]; }).map(function(k){ return '<div class="src">' + I[k].n + ': ' + (LZ.SOURCES[k] || '') + '</div>'; }).join('');
-      h += '<div class="recipe' + (can && stOk && tOk ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(r.out) + '"><div class="rb"><b>' + def.n + (r.n > 1 ? ' ×' + r.n : '') + '</b><div class="use">' + def.d + '</div><div class="rq">' + req + '</div>' + (can ? '' : miss) +
-        (r.st ? '<div class="stn ' + (stOk ? 'ok' : 'no') + '">' + ST_LABEL[r.st] + (stOk ? '' : ' - ' + LZ.STATION_NAMES[r.st]) + '</div>' : '') +
-        (r.tool ? '<div class="stn ' + (tOk ? 'ok' : 'no') + '">⚒ Нужен инструмент: ' + UI.toolName(r.tool) + '</div>' : '') +
-        '</div><button data-r="' + idx + '"' + (can && stOk && tOk && !UI.crafting ? '' : ' disabled') + '>Создать</button></div>';
+      h += '<div class="recipe' + (can && stOk ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(r.out) + '"><div class="rb"><b>' + def.n + '</b><div class="use">' + def.d + '</div><div class="rq">' + req + '</div>' + (can ? '' : miss) + (r.st ? '<div class="stn ' + (stOk ? 'ok' : 'no') + '">' + (r.st === 'fire' ? '🔥 Костёр' : '🔨 Верстак') + (stOk ? '' : ' - ' + LZ.STATION_NAMES[r.st]) + '</div>' : '') + '</div><button data-r="' + idx + '"' + (can && stOk && !UI.crafting ? '' : ' disabled') + '>Створити</button></div>';
     });
     list.innerHTML = h;
     list.querySelectorAll('button[data-r]').forEach(function(b){ b.addEventListener('click', function(){ UI.craft(+b.dataset.r); }); });
   };
   UI.craft = function(idx){
-    var r = LZ.RECIPES[idx], inv = LZ.game.inv; if (UI.crafting || !inv.has(r.req) || !toolOk(r)) return;
+    var r = LZ.RECIPES[idx], inv = LZ.game.inv; if (UI.crafting || !inv.has(r.req)) return;
     var st = LZ.game.stations(); if (r.st && !st[r.st]) return;
     UI.crafting = true; LZ.audio.sfx('craft');
     var bar = $('craftProg'); bar.style.display = 'block'; bar.firstChild.style.transition = 'none'; bar.firstChild.style.width = '0%';
     setTimeout(function(){ bar.firstChild.style.transition = 'width 0.9s linear'; bar.firstChild.style.width = '100%'; }, 20);
     setTimeout(function(){
       UI.crafting = false; bar.style.display = 'none';
-      if (!inv.has(r.req) || !toolOk(r)) { UI.refreshInv(); return; }
-      inv.spend(r.req); var n = r.n || 1, left = inv.add(r.out, n);
-      if (r.tool) LZ.game.wearTool(r.tool, 1);
-      UI.notify(r.out, 'Создано: ' + I[r.out].n + (n > 1 ? ' ×' + n : '')); LZ.audio.sfx('craft');
-      if (left > 0) UI.notify(null, 'Инвентарь полон - часть предметов потеряна', 'warn');
+      if (!inv.has(r.req)) { UI.refreshInv(); return; }
+      inv.spend(r.req); var left = inv.add(r.out, 1);
+      UI.notify(r.out, 'Створено: ' + I[r.out].n); LZ.audio.sfx('craft');
+      if (left > 0) UI.notify(null, 'Инвентарь повний - предмет втрачено', 'warn');
       LZ.game.stats.crafted++; LZ.game.dirty = true; UI.refreshInv();
     }, 950);
     UI.renderCraft();
   };
-  // ---------- building tab (grouped) ----------
-  var BGROUPS = [
-    ['Ручное строительство (сетка 3 м)', function(d){ return !!d.piece || d.intoDoorway; }],
-    ['Готовые постройки', function(d){ return d.prefab || d.palisade || d.sleep && !d.furn; }],
-    ['Мебель и хранение', function(d){ return d.furn; }],
-    ['Огонь и свет', function(d){ return d.light; }]
-  ];
+  // ---------- building tab ----------
   UI.renderBuild = function(){
-    var list = $('buildList'), inv = LZ.game.inv, st = LZ.game.stations(), h = '', done = {};
-    BGROUPS.forEach(function(gr){
-      var part = '';
-      Object.keys(LZ.Build.DEFS).forEach(function(type){
-        var d = LZ.Build.DEFS[type]; if (done[type] || !gr[1](d)) return; done[type] = 1;
-        var kit = d.kit, have = inv.count(kit), rec = LZ.RECIPES.filter(function(r){ return r.out === kit; })[0];
-        var can = rec && inv.has(rec.req) && (!rec.st || st[rec.st]) && toolOk(rec);
-        var req = rec ? Object.keys(rec.req).map(function(k){ var hv = inv.count(k); return '<span class="req ' + (hv >= rec.req[k] ? 'ok' : 'no') + '" title="' + I[k].n + '"><img src="' + LZ.icon(k) + '">' + I[k].n + ' ' + hv + '/' + rec.req[k] + '</span>'; }).join('') : '';
-        part += '<div class="recipe' + (have || can ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(kit) + '"><div class="rb"><b>' + d.n + '</b> <span class="muted">в наличии: ' + have + '</span><div class="muted">' + I[kit].d + '</div><div class="rq">' + req + '</div>' +
-          (rec && rec.st ? '<div class="stn ' + (st[rec.st] ? 'ok' : 'no') + '">' + ST_LABEL[rec.st] + '</div>' : '') + (rec && rec.tool ? '<div class="stn ' + (toolOk(rec) ? 'ok' : 'no') + '">⚒ ' + UI.toolName(rec.tool) + '</div>' : '') + '</div>' +
-          '<button data-b="' + type + '"' + (have || can ? '' : ' disabled') + '>' + (have ? 'Разместить' : 'Создать и разместить') + '</button></div>';
-      });
-      if (part) h += '<h3 class="bgroup">' + gr[0] + '</h3>' + part;
+    var list = $('buildList'), inv = LZ.game.inv, st = LZ.game.stations(), h = '';
+    Object.keys(LZ.Build.DEFS).forEach(function(type){
+      var d = LZ.Build.DEFS[type], kit = d.kit, have = inv.count(kit), rec = LZ.RECIPES.filter(function(r){ return r.out === kit; })[0];
+      var can = rec && inv.has(rec.req) && (!rec.st || st[rec.st]);
+      var req = rec ? Object.keys(rec.req).map(function(k){ var hv = inv.count(k); return '<span class="req ' + (hv >= rec.req[k] ? 'ok' : 'no') + '"><img src="' + LZ.icon(k) + '">' + hv + '/' + rec.req[k] + '</span>'; }).join('') : '';
+      h += '<div class="recipe' + (have || can ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(kit) + '"><div class="rb"><b>' + d.n + '</b> <span class="muted">в наличии: ' + have + '</span><div class="muted">' + I[kit].d + '</div><div class="rq">' + req + '</div>' + (rec && rec.st ? '<div class="stn ' + (st[rec.st] ? 'ok' : 'no') + '">🔨 Верстак</div>' : '') + '</div>' +
+        '<button data-b="' + type + '"' + (have || can ? '' : ' disabled') + '>' + (have ? 'Разместить' : 'Создать и разместить') + '</button></div>';
     });
-    list.innerHTML = '<div class="muted bhelp">Элементы ручного строительства имеют единый размер и сами притягиваются к соседним: пол к полу, стена к краю пола, потолок на стены. Зелёный призрак - можно ставить, красный - нельзя.</div>' + h;
+    list.innerHTML = h;
     list.querySelectorAll('button[data-b]').forEach(function(b){ b.addEventListener('click', function(){ UI.buildPick(b.dataset.b); }); });
   };
   UI.buildPick = function(type){
     var inv = LZ.game.inv, kit = LZ.Build.DEFS[type].kit;
     if (!inv.count(kit)){
       var rec = LZ.RECIPES.filter(function(r){ return r.out === kit; })[0], st = LZ.game.stations();
-      if (!rec || !inv.has(rec.req) || (rec.st && !st[rec.st]) || !toolOk(rec)) return;
-      inv.spend(rec.req); if (rec.tool) LZ.game.wearTool(rec.tool, 1);
-      if (inv.add(kit, 1) > 0) { UI.notify(null, 'Инвентарь полон', 'warn'); return; }
+      if (!rec || !inv.has(rec.req) || (rec.st && !st[rec.st])) return;
+      inv.spend(rec.req); if (inv.add(kit, 1) > 0) { UI.notify(null, 'Инвентарь повний', 'warn'); return; }
     }
     var idx = inv.slots.findIndex(function(s){ return s && s.id === kit; });
     UI.closeAll(); LZ.Build.start(idx);
@@ -232,34 +222,22 @@
     UI.renderStruct(); UI.show('structPanel', true);
   };
   UI.renderStruct = function(){
-    var s = UI.structRef, B = LZ.Build, d = B.DEFS[s.type], h = '<h2>' + d.n + '</h2>', btn = [], inv = LZ.game.inv;
+    var s = UI.structRef, d = LZ.Build.DEFS[s.type], h = '<h2>' + d.n + '</h2>', btn = [];
     if (s.type === 'campfire'){
-      h += '<p>' + (s.fuel > 0 ? '🔥 Горит. Топливо: ' + Math.ceil(s.fuel) + ' с' : 'Погас. Добавьте топливо, чтобы разжечь.') + '</p><div class="bar big"><div class="fill fire" style="width:' + Math.min(100, s.fuel / 6) + '%"></div></div>';
-      if (LZ.Events && LZ.Events.burnMul(s) > 1.3) h += '<p class="warnline">Дождь или ветер: огонь прогорает быстрее. Под крышей он горит дольше.</p>';
-      btn.push(['stick', 'Подбросить ветки (+60 с)']); btn.push(['wood', 'Подбросить древесину (+150 с)']);
-      if (s.fuel > 0) btn.push(['cook', 'Готовить / кипятить']);
+      h += '<p>' + (s.fuel > 0 ? '🔥 Горит. Топливо: ' + Math.ceil(s.fuel) + ' с' : 'Потух. Добавьте топливо, чтобы разжечь.') + '</p><div class="bar big"><div class="fill fire" style="width:' + Math.min(100, s.fuel / 6) + '%"></div></div>';
+      btn.push(['stick', 'Подбросить ветки (+60 с)']); btn.push(['wood', 'Подбросить деревину (+150 с)']);
+      if (s.fuel > 0) btn.push(['cook', 'Готувати / кипʼятити']);
     }
-    if (d.light && s.type !== 'campfire'){
-      h += '<p>' + (s.fuel > 0 ? '🔥 Горит ещё ' + Math.ceil(s.fuel) + ' с' : 'Факел погас.') + '</p>';
-      btn.push(['torch_fuel', 'Подлить смолу (+600 с)']); btn.push(['torch_take', s.fromHand ? 'Забрать факел в руки' : 'Снять факел']);
+    if (s.type === 'tent' || s.type === 'shelter' || s.type === 'bed'){ h += '<p>Здесь можно отдохнуть. Сон восстанавливает энергию и устанавливает точку возрождения.</p>'; btn.push(['sleep', 'Спать до утра']); btn.push(['rest', 'Отдохнуть 2 часа']); }
+    if (s.type === 'door'){
+      h += '<p>Дверь' + (s.latch ? (s.latched ? ' (засов закрыт)' : ' (засов открыт)') : '') + '.</p>';
+      if (!s.latch && LZ.game.inv.count('stick')) btn.push(['install_latch', 'Установить засов (палка)']);
+      if (s.latch) btn.push(['toggle_latch', s.latched ? 'Открыть засов' : 'Закрыть засов']);
+      if (!s.latched) btn.push(['toggle_door', s.open ? 'Закрыть дверь' : 'Открыть дверь']);
     }
-    if (d.sleep){ h += '<p>Здесь можно отдохнуть. Сон восстанавливает энергию и задаёт точку возрождения.</p>'; btn.push(['sleep', 'Спать до утра']); btn.push(['rest', 'Отдохнуть 2 часа']); }
-    if (s.type === 'workbench'){ h += '<p>Верстак открывает сложные рецепты: доски, гвозди, стены, двери, мебель, металлические инструменты.</p>'; btn.push(['bench', 'Открыть крафт']); }
-    if (s.type === 'workshop'){ h += '<p>Рабочий стол открывает продвинутые рецепты: металлическую кирку, усиленные стены, большое хранилище, собственный дом.</p>'; btn.push(['bench', 'Открыть крафт']); }
-    if (d.inv){ btn.push(['open', 'Открыть (' + d.inv + ' ячеек)']); }
-    var isWall = s.type === 'wall' || s.type === 'b_wall' || s.type === 'b_wall_r';
-    if (isWall && !s.variant){
-      h += '<p>' + (s.type === 'wall' ? 'Секция частокола.' : 'Деревянная стена.') + ' В ней можно прорезать проём: дверной (под дверь) или оконный (смотреть можно, пролезть нельзя).</p>';
-      btn.push(['open_door', 'Создать дверной проём']); btn.push(['open_window', 'Создать оконный проём']);
-    }
-    var doorway = d.opening === 'door' || (s.type === 'wall' && s.variant === 'door');
-    if (doorway){
-      if (s.doorEnt){ var de = s.doorEnt; h += '<p>Дверь установлена. ' + (de.bar ? (de.bar === 2 ? 'Засов закрыт: дверь заперта.' : 'Засов открыт.') : 'Засова нет: возьмите палку в руки и нажмите взаимодействие, глядя на дверь.') + '</p>'; }
-      else { h += '<p>Пустой дверной проём. Вставьте деревянную дверь - она сама выровняется по проёму.</p>'; btn.push(['insert_door', 'Вставить дверь (' + inv.count('kit_door') + ' в наличии)']); }
-    }
-    if ((d.opening === 'window') || (s.type === 'wall' && s.variant === 'window')) h += '<p>Оконный проём: через него видно, но пройти и пролезть нельзя.</p>';
-    if (d.piece === 'floor') h += '<p>Пол. Стены ставятся на его края, соседний пол притягивается автоматически.</p>';
-    if (d.piece === 'ceiling') h += '<p>Потолок защищает от дождя и служит полом для второго этажа.</p>';
+    if (s.type === 'workbench'){ h += '<p>Верстак открывает сложные рецепты: стены, палатку, сундук, металлические инструменты.</p>'; btn.push(['bench', 'Відкрити крафт']); }
+    if (s.type === 'storage'){ btn.push(['open', 'Відкрити скриню']); }
+    if (s.type === 'wall'){ h += '<p>Секция частокола.</p>'; }
     btn.push(['take', 'Разобрать']);
     h += '<div class="btns">' + btn.map(function(b){ return '<button data-s="' + b[0] + '"' + (b[0] === 'take' ? ' class="danger"' : '') + '>' + b[1] + '</button>'; }).join('') + '<button data-x="1">Закрыть</button></div>';
     var box = $('structBox'); box.innerHTML = h;
@@ -285,18 +263,11 @@
     var P = function(x, z){ return [(x + g.HALF) * sc, (z + g.HALF) * sc]; };
     ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
     var disc = LZ.game.discovered;
-    var hints = (LZ.Events && LZ.Events.s && LZ.Events.s.hints) || {};
-    function mark(key, x, z, label, col){
-      var p = P(x, z);
-      if (!disc[key]){ if (!hints[key]) return; ctx.strokeStyle = col; ctx.strokeRect(p[0] - 5, p[1] - 5, 10, 10); ctx.fillStyle = '#cbb'; ctx.fillText('? ' + label, p[0], p[1] - 8); return; }
-      ctx.fillStyle = col; ctx.fillRect(p[0] - 4, p[1] - 4, 8, 8); ctx.fillStyle = '#eee'; ctx.fillText(label, p[0], p[1] - 8);
-    }
-    mark('camp', g.camp.x, g.camp.z, g.camp.kind === 'station' ? 'Исследовательская станция' : 'Военный лагерь', '#c84');
-    g.houses.forEach(function(h, i){ mark('house' + i, h.x, h.z, 'Дом', '#a86'); });
-    g.caves.forEach(function(c, i){ mark('cave' + i, c.x, c.z, 'Пещера', '#888'); });
+    function mark(key, x, z, label, col){ if (!disc[key]) return; var p = P(x, z); ctx.fillStyle = col; ctx.fillRect(p[0] - 4, p[1] - 4, 8, 8); ctx.fillStyle = '#eee'; ctx.fillText(label, p[0], p[1] - 8); }
+    mark('camp', g.camp.x, g.camp.z, 'Военный лагерь', '#c84');
+    g.houses.forEach(function(h, i){ mark('house' + i, h.x, h.z, 'Будинок', '#a86'); });
+    g.caves.forEach(function(c, i){ mark('cave' + i, c.x, c.z, 'Печера', '#888'); });
     g.lakes.forEach(function(l, i){ mark('lake' + i, l.x, l.z, 'Озеро', '#4ac'); });
-    (g.pois || []).forEach(function(p){ mark('poi' + p.id, p.x, p.z, g.poiName(p.kind), '#d9a'); });
-    (g.dens || []).forEach(function(d){ mark('den' + d.id, d.x, d.z, d.kind === 'wolf' ? 'Логово волков' : 'Оленьи угодья', d.kind === 'wolf' ? '#b55' : '#9b6'); });
     LZ.Build.list.forEach(function(s){ var p = P(s.x, s.z); ctx.fillStyle = s.type === 'campfire' ? '#f80' : '#dc8'; ctx.fillRect(p[0] - 2, p[1] - 2, 4, 4); });
     var sp = LZ.game.spawn; if (sp.bed){ var bp = P(sp.x, sp.z); ctx.fillStyle = '#6f6'; ctx.fillText('⌂', bp[0], bp[1] + 4); }
     var pl = LZ.game.player, pp = P(pl.pos.x, pl.pos.z);
@@ -352,13 +323,8 @@
   };
   UI.buildMode = function(on, name){
     var h = $('buildHint'); h.style.display = on ? 'block' : 'none';
-    if (on){ h.innerHTML = 'Строительство: <b>' + name + '</b><br>' + (LZ.input.touch ? '⟳ поворот · ✕ отмена · ⚔ - поставить' : 'ЛКМ - поставить · R - поворот · Q/ПКМ - отмена') + '<div id="buildInfo" class="binfo"></div>'; UI._bi = null; }
+    if (on) h.innerHTML = 'Строительство: <b>' + name + '</b><br>' + (LZ.input.touch ? '⟳ поворот · ✕ скасувати · удар - поставити' : 'ЛКМ - поставити · R - поворот · Q/ПКМ - скасувати');
     document.body.classList.toggle('building', !!on);
-  };
-  // live placement status under the build hint (snap / flush to wall / why not)
-  UI.buildInfo = function(text, ok){
-    var key = text + (ok ? 1 : 0); if (UI._bi === key) return; UI._bi = key;
-    var b = $('buildInfo'); if (!b) return; b.textContent = text || ''; b.className = 'binfo ' + (ok ? 'ok' : 'no');
   };
   UI.fade = function(text, cb){
     var f = $('fade'); f.innerHTML = '<div>' + (text || '') + '</div>'; f.classList.add('on');
