@@ -3,12 +3,15 @@
 (function(){
   var T = THREE, U = LZ, $ = function(id){ return document.getElementById(id); };
   var SAVE_KEY = 'lastzone_save_v1', SET_KEY = 'lastzone_settings_v1', SEED = 1337;
+  // each preset also sets the detailed graphics options below (they can then be changed one by one)
   var QUALITY = {
-    verylow: { name: 'Very Low', view: 85, lod: 22, small: 22, grass: false, animals: 1, scale: 0.5, cap: 30 },
-    low:     { name: 'Low', view: 125, lod: 40, small: 36, grass: true, animals: 2, scale: 0.6, cap: 60 },
-    medium:  { name: 'Medium', view: 185, lod: 65, small: 55, grass: true, animals: 2, scale: 0.8, cap: 60 }
+    verylow: { name: 'Very Low', view: 85, lod: 22, small: 22, grass: false, animals: 1, scale: 0.5, cap: 30, light: 0, shadow: 0, veg: 0.4, fog: 0, filter: 0 },
+    low:     { name: 'Low', view: 125, lod: 40, small: 36, grass: true, animals: 2, scale: 0.6, cap: 60, light: 1, shadow: 1, veg: 1, fog: 1, filter: 0 },
+    medium:  { name: 'Medium', view: 185, lod: 65, small: 55, grass: true, animals: 2, scale: 0.8, cap: 60, light: 2, shadow: 2, veg: 1, fog: 2, filter: 0 }
   };
-  var DEFAULTS = { quality: 'low', scale: 0.6, sens: 1, invert: false, ps1: 1, vol: 0.8, fps: false, touch: 'auto', bob: true, smooth: true, bright: 1, cap: 60, dayLen: 24, fov: 85 };
+  var DEFAULTS = { quality: 'low', scale: 0.6, sens: 1, invert: false, ps1: 1, vol: 0.8, fps: false, touch: 'auto', bob: true, smooth: true, bright: 1, cap: 60, dayLen: 24, fov: 85,
+    view: 125, light: 1, shadow: 1, veg: 1, fog: 1, filter: 0 };
+  var LIGHTS_N = [1, 2, 4]; // point lights per lighting quality
   var game = LZ.game = { state: 'boot', T: 8, sel: 0, dirty: false, removed: {}, rstate: {}, looted: {}, salvaged: {}, discovered: {}, spawn: { x: 0, z: 0, bed: false }, stats: { crafted: 0, kills: 0 }, weather: 'clear', weatherT: 0 };
   var renderer, scene, cam, vmScene, vmCam, frustum = new T.Frustum(), projM = new T.Matrix4();
   var settings;
@@ -17,12 +20,20 @@
     try { settings = JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch (e){ settings = {}; }
     for (var k in DEFAULTS) if (settings[k] === undefined) settings[k] = DEFAULTS[k];
     if (!QUALITY[settings.quality]) settings.quality = 'low';
+    // settings saved by Alpha 3.0 have no detailed graphics options yet: take them from their preset
+    var QP = QUALITY[settings.quality];
+    ['light', 'shadow', 'veg', 'fog', 'filter', 'view'].forEach(function(k){ var raw = null; try { raw = JSON.parse(localStorage.getItem(SET_KEY) || '{}')[k]; } catch (e){} if (raw === undefined || raw === null) settings[k] = QP[k]; });
     if (settings.ps1 === true) settings.ps1 = 1; if (settings.ps1 === false) settings.ps1 = 0; settings.ps1 = +settings.ps1 || 0;
     game.settings = settings;
   }
   function saveSettings(){ try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (e){} }
   game.applySettings = function(){
-    var q = game.q = QUALITY[settings.quality];
+    var P0 = QUALITY[settings.quality], q = game.q = {};
+    for (var qk in P0) q[qk] = P0[qk];
+    q.view = U.clamp(+settings.view || P0.view, 70, 300); q.light = settings.light; q.shadow = settings.shadow; q.veg = +settings.veg; q.fog = settings.fog;
+    q.lod = Math.max(P0.lod, Math.round(q.view * 0.3)); q.small = Math.max(P0.small, Math.round(q.view * 0.26));
+    LZ.U.uFogMode.value = settings.fog;
+    if (LZ.tex && game._filter !== settings.filter){ game._filter = settings.filter; LZ.setTexFilter(settings.filter); }
     renderer.setPixelRatio(settings.scale);
     resize();
     LZ.U.uSnap.value = [0, 0.5, 0.25][settings.ps1] || 0; LZ.U.uAffine.value = [0, 0.3, 0.8][settings.ps1] || 0; LZ.U.uDither.value = settings.ps1 ? 1 : 0.5;
@@ -96,14 +107,14 @@
     renderer.autoClear = false;
     renderer.setClearColor(0x000000);
     scene = new T.Scene();
-    cam = LZ.cam = new T.PerspectiveCamera(70, 1, 0.1, 200);
+    cam = LZ.cam = new T.PerspectiveCamera(70, 1, 0.15, 200); // near plane 0.15 (was 0.1): better depth precision, the player never gets closer than 0.35 m to a wall
     vmScene = new T.Scene(); vmCam = new T.PerspectiveCamera(60, 1, 0.01, 10);
     window.addEventListener('resize', resize); window.addEventListener('orientationchange', function(){ setTimeout(resize, 250); setTimeout(resize, 800); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
     LZ.input.init(canvas);
     game.applySettings();
     var steps = [
-      ['Текстуры...', function(){ LZ.initTextures(); LZ.buildModels(); LZ.Build.buildModels(); LZ.Animals.buildModels(); }],
+      ['Текстуры...', function(){ LZ.initTextures(); LZ.buildModels(); LZ.Build.buildModels(); LZ.Animals.buildModels(); if (settings.filter) LZ.setTexFilter(settings.filter); game._filter = settings.filter; }],
       ['Генерация острова...', function(){ game.gen = new LZ.WorldGen(SEED); }],
       ['Построение мира...', function(){ LZ.world.build(game.gen, scene); }],
       ['Інтерфейс...', function(){ initFx(); LZ.ui.init(); LZ.ui.drawMapBase(); buildViewModels(); LZ.Animals.initBirds(); initMenus(); }]
@@ -180,7 +191,9 @@
   }
   function buildSettingsUI(){
     var q = $('setQuality'); Object.keys(QUALITY).forEach(function(k){ var o = document.createElement('option'); o.value = k; o.textContent = QUALITY[k].name; q.appendChild(o); });
-    q.onchange = function(){ settings.quality = q.value; var Q = QUALITY[q.value]; settings.scale = Q.scale; settings.cap = Q.cap; syncSettingsUI(); game.applySettings(); saveSettings(); };
+    q.onchange = function(){ settings.quality = q.value; var Q = QUALITY[q.value]; settings.scale = Q.scale; settings.cap = Q.cap;
+      ['light', 'shadow', 'veg', 'fog', 'filter', 'view'].forEach(function(k){ settings[k] = Q[k]; });
+      syncSettingsUI(); game.applySettings(); saveSettings(); };
     var bind = function(id, key, conv){ var e = $(id); e.oninput = e.onchange = function(){ settings[key] = conv(e); syncSettingsUI(true); game.applySettings(); saveSettings(); }; };
     bind('setScale', 'scale', function(e){ return +e.value; });
     bind('setSens', 'sens', function(e){ return +e.value; });
@@ -195,6 +208,12 @@
     bind('setFps', 'fps', function(e){ return e.checked; });
     bind('setBob', 'bob', function(e){ return e.checked; });
     bind('setSmooth', 'smooth', function(e){ return e.checked; });
+    bind('setView', 'view', function(e){ return +e.value; });
+    bind('setLight', 'light', function(e){ return +e.value; });
+    bind('setShadow', 'shadow', function(e){ return +e.value; });
+    bind('setVeg', 'veg', function(e){ return +e.value; });
+    bind('setFog', 'fog', function(e){ return +e.value; });
+    bind('setFilter', 'filter', function(e){ return +e.value; });
     $('setBack').onclick = function(){ LZ.ui.show('settingsPanel', false); if (settingsFrom === 'menu') LZ.ui.show('menu', true); else LZ.ui.show('pausePanel', true); };
     $('setReset').onclick = function(){ for (var k in DEFAULTS) settings[k] = DEFAULTS[k]; syncSettingsUI(); game.applySettings(); saveSettings(); };
   }
@@ -202,10 +221,12 @@
     if (!skipInputs){
       $('setQuality').value = settings.quality; $('setScale').value = settings.scale; $('setSens').value = settings.sens; $('setVol').value = settings.vol; $('setBright').value = settings.bright;
       $('setCap').value = settings.cap; $('setTouch').value = settings.touch;
+      $('setView').value = settings.view; $('setLight').value = settings.light; $('setShadow').value = settings.shadow; $('setVeg').value = settings.veg; $('setFog').value = settings.fog; $('setFilter').value = settings.filter;
       $('setInvert').checked = settings.invert; $('setPs1').value = settings.ps1; $('setFov').value = settings.fov; $('setDay').value = settings.dayLen; $('setFps').checked = settings.fps; $('setBob').checked = settings.bob; $('setSmooth').checked = settings.smooth;
     }
     $('vScale').textContent = Math.round(settings.scale * 100) + '%'; $('vSens').textContent = settings.sens.toFixed(1); $('vVol').textContent = Math.round(settings.vol * 100) + '%';
     $('vFov').textContent = settings.fov + '°';
+    $('vView').textContent = Math.round(settings.view) + ' м'; $('vVeg').textContent = Math.round(settings.veg * 100) + '%';
     $('vBright').textContent = settings.bright.toFixed(1); $('vCap').textContent = settings.cap >= 120 ? 'без ограничения' : settings.cap + ' FPS';
   }
 
@@ -213,20 +234,22 @@
   function resetWorldState(){
     var g = game.gen;
     if (!g) return;
-    Object.keys(game.removed).forEach(function(id){ var r = g.res[id]; if (r){ r.hp = r.type === 'deadtree' ? 3 : 5; r.twigs = undefined; r.chips = undefined; delete r.fallT; LZ.world.setResAlive(r, true); } });
+    Object.keys(game.removed).forEach(function(id){ var r = g.res[id]; if (r && !r.blocked){ r.hp = r.type === 'deadtree' ? 3 : 5; r.twigs = undefined; r.chips = undefined; delete r.fallT; LZ.world.setResAlive(r, true); } });
     game.removed = {}; game.rstate = {};
     (g.crates || []).forEach(function(c){ c.looted = false; if (c.mesh){ c.mesh.scale.set(1, 1, 1); c.mesh.updateMatrix(); } });
     game.looted = {}; game.salvaged = {}; game.discovered = {};
+    if (LZ.Explore) LZ.Explore.reset();
     LZ.Build.load([]); if (LZ.Animals.clear) LZ.Animals.clear(); if (LZ.Animals.initBirds) LZ.Animals.initBirds();
   }
-  function rebuildWorld(seed){
+  function rebuildWorld(seed, ver){
     SEED = seed || (Math.floor(Math.random() * 1e9) + 1);
     var sc = scene;
     while (sc.children.length) sc.remove(sc.children[0]);
     if (LZ.Col){ LZ.Col.grid = {}; LZ.Col.list = []; }
     if (LZ.world){ LZ.world.tchunks = []; LZ.world.vchunks = []; LZ.world.statics = []; }
-    game.gen = new LZ.WorldGen(SEED);
+    game.gen = new LZ.WorldGen(SEED, ver || LZ.WORLD_VERSION);
     LZ.world.build(game.gen, scene);
+    if (FX.pts) scene.add(FX.pts); // particles survive the scene rebuild
     // the map image is built from the world that was just generated (new seed or the saved seed)
     if (LZ.ui && LZ.ui.drawMapBase) LZ.ui.drawMapBase();
     if (LZ.Animals.clear) LZ.Animals.clear();
@@ -261,25 +284,33 @@
   function save(notify){
     if (game.state !== 'play' && game.state !== 'pause') return;
     var p = game.player;
-    var d = { v: 2, seed: SEED, T: game.T, sel: game.sel, p: { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), yaw: p.yaw, pitch: p.pitch, crouch: p.crouch },
-      stats: p.stats, inv: game.inv.slots, structs: LZ.Build.serialize(), removed: game.removed, rstate: game.rstate, looted: game.looted, salvaged: game.salvaged, discovered: game.discovered, spawn: game.spawn, gs: game.stats, time: Date.now() };
+    var d = { v: 2, wv: game.gen.v, av: game.gen.avoid || [], seed: SEED, T: game.T, sel: game.sel, p: { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), yaw: p.yaw, pitch: p.pitch, crouch: p.crouch },
+      stats: p.stats, inv: game.inv.slots, structs: LZ.Build.serialize(), removed: game.removed, rstate: game.rstate, looted: game.looted, salvaged: game.salvaged, discovered: game.discovered, spawn: game.spawn, gs: game.stats, ex: LZ.Explore ? LZ.Explore.serialize() : undefined, time: Date.now() };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(d)); if (notify) LZ.ui.notify(null, 'Игра сохранена', 'info'); }
     catch (e){ LZ.ui.notify(null, 'Не удалось сохранить: ' + e.message, 'warn'); }
     game.dirty = false; game.saveT = 0;
   }
   game.save = save;
   function applySave(d){
-    if (d.seed && d.seed !== SEED){ rebuildWorld(d.seed); }
+    // saves without "wv" were made on the Alpha 3.0 island: it is rebuilt exactly as it was, so every harvested tree,
+    // looted crate and built structure stays where the player left it
+    var wv = d.wv || 1;
+    // places added in 3.1 keep clear of what the player built before the update (fixed once, then stored in the save)
+    var av = d.av || (wv === 1 ? (d.structs || []).map(function(s){ return [Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10]; }) : []);
+    LZ.genAvoid = av;
+    if ((d.seed && d.seed !== SEED) || game.gen.v !== wv || JSON.stringify(game.gen.avoid || []) !== JSON.stringify(av)){ rebuildWorld(d.seed || SEED, wv); }
+    LZ.genAvoid = null;
     var g = game.gen, p = game.player;
     game.T = d.T || 8; game.sel = d.sel || 0; game.inv = new LZ.Inv(30); game.inv.load(d.inv);
     p.stats = d.stats || p.stats; p.dead = false;
     game.removed = {};
-    Object.keys(d.removed || {}).forEach(function(id){ var r = g.res[id]; if (r){ game.removed[id] = d.removed[id]; LZ.world.setResAlive(r, false); } });
+    Object.keys(d.removed || {}).forEach(function(id){ var r = g.res[id]; if (r && !r.blocked){ game.removed[id] = d.removed[id]; LZ.world.setResAlive(r, false); } });
     game.rstate = d.rstate || {};
     game.looted = d.looted || {}; Object.keys(game.looted).forEach(function(id){ var c = g.crates[id]; if (c) LZ.world.setCrateLooted(c); });
     game.salvaged = d.salvaged || {}; game.discovered = d.discovered || {}; game.spawn = d.spawn || { x: g.spawn.x, z: g.spawn.z, bed: false };
     game.stats = d.gs || { crafted: 0, kills: 0 };
     LZ.Build.load(d.structs);
+    if (LZ.Explore) LZ.Explore.load(d.ex);
     p.spawnAt(d.p.x, d.p.z, d.p.yaw); p.pitch = p.tpitch = d.p.pitch || 0; p.crouch = !!d.p.crouch; LZ.input.crouch = p.crouch;
     if (p.stats.hp <= 0) p.stats.hp = 30;
   }
@@ -450,7 +481,8 @@
 
   // ---------- day / night ----------
   var C = function(h){ return new T.Color(h); };
-  var SKY = { dayTop: C(0x56789e), dayHor: C(0xb3c0c6), nightTop: C(0x05070d), nightHor: C(0x111821), duskHor: C(0xc28660), duskTop: C(0x3a4464) };
+  var SKY = { dayTop: C(0x4f76a4), dayHor: C(0xb6c4ca), nightTop: C(0x03050c), nightHor: C(0x0e1622), duskHor: C(0xd08a58), duskTop: C(0x3a4068), dawnHor: C(0xc8a08a) };
+  var _inside = 0;
   var _c1 = new T.Color(), _c2 = new T.Color(), _sun = new T.Vector3(), env = { ambient: 15, fire: 0, shelter: 0, torch: false };
   function updateSky(dt){
     var hour = game.T % 24, a = (hour - 6) / 24 * Math.PI * 2, e = Math.sin(a);
@@ -468,14 +500,20 @@
 
     var su = LZ.world.skyU;
     _c1.copy(SKY.nightTop).lerp(SKY.dayTop, dayF).lerp(SKY.duskTop, dusk * 0.5); su.uTop.value.copy(_c1);
-    _c2.copy(SKY.nightHor).lerp(SKY.dayHor, dayF).lerp(SKY.duskHor, dusk * 0.6); su.uHor.value.copy(_c2);
-    su.uSun.value.copy(_sun); su.uGlow.value.setRGB(1, 0.7, 0.4).multiplyScalar(0.4 + dusk);
+    var morning = hour < 12 ? 1 : 0;
+    _c2.copy(SKY.nightHor).lerp(SKY.dayHor, dayF).lerp(morning ? SKY.dawnHor : SKY.duskHor, dusk * 0.65); su.uHor.value.copy(_c2);
+    su.uSun.value.copy(_sun); su.uGlow.value.setRGB(1, 0.68, 0.38).multiplyScalar(0.4 + dusk * 1.2);
     var U2 = LZ.U, br = settings.bright, p = game.player;
-    // soft ambient: brighter nights keep objects readable without breaking PS1 mood
-    var amb = U2.uAmb.value; amb.setRGB(0.14, 0.16, 0.22).lerp(_c1.setRGB(0.46, 0.48, 0.52), dayF).lerp(_c1.setRGB(0.48, 0.38, 0.32), dusk * 0.4).multiplyScalar(br);
-    U2.uGndAmb.value.setRGB(0.07, 0.07, 0.08).lerp(_c1.setRGB(0.28, 0.26, 0.22), dayF).multiplyScalar(br);
-    if (e > -0.05){ U2.uSunDir.value.copy(_sun); U2.uSunCol.value.setRGB(0.88, 0.80, 0.64).multiplyScalar(dayF).lerp(_c1.setRGB(0.72, 0.42, 0.22), dusk * 0.55); }
-    else { U2.uSunDir.value.copy(_sun).multiplyScalar(-1); U2.uSunCol.value.setRGB(0.12, 0.14, 0.20).multiplyScalar(br); }
+    // Day: warm sun and a cool sky fill. Dusk/dawn: long orange light. Night: dim blue moonlight, deeper shadows
+    // (the brightness setting still lifts everything, and campfires / torches matter more after dark).
+    var amb = U2.uAmb.value; amb.setRGB(0.11, 0.13, 0.2).lerp(_c1.setRGB(0.47, 0.49, 0.54), dayF).lerp(_c1.setRGB(0.5, 0.38, 0.32), dusk * 0.45).multiplyScalar(br);
+    U2.uGndAmb.value.setRGB(0.05, 0.05, 0.07).lerp(_c1.setRGB(0.29, 0.26, 0.21), dayF).multiplyScalar(br);
+    if (e > -0.05){ U2.uSunDir.value.copy(_sun); U2.uSunCol.value.setRGB(0.92, 0.82, 0.64).multiplyScalar(dayF).lerp(_c1.setRGB(0.8, 0.42, 0.2), dusk * 0.6); }
+    else { U2.uSunDir.value.copy(_sun).multiplyScalar(-1); U2.uSunCol.value.setRGB(0.13, 0.16, 0.26).multiplyScalar(br); }
+    // indoors (houses, cabins, rooms under a built ceiling): the sky light is blocked, fire and torches light the room
+    _inside += ((p.inHouse || p.underRoof ? 1 : 0) - _inside) * Math.min(1, (dt || 0) * 2);
+    if (_inside > 0.01){ var ik = 1 - _inside * 0.42; amb.multiplyScalar(ik); U2.uSunCol.value.multiplyScalar(1 - _inside * 0.55); }
+    if (U2.uShadow) U2.uShadow.value = (0.16 + 0.42 * dayF) * (p.inCave ? 0 : 1) * (game.weather === 'fog' || game.weather === 'storm' ? 0.6 : 1);
     var fogC = U2.uFogCol.value; fogC.copy(_c2);
     var view = game.q.view, near = view * 0.22, far = view * U.lerp(0.75, 1, U.smooth(0.2, 0.5, dayF)); // no jump at dusk/dawn
     if (p.inCave){ amb.multiplyScalar(0.35); U2.uGndAmb.value.multiplyScalar(0.35); U2.uSunCol.value.multiplyScalar(0.1); fogC.setRGB(0.02, 0.02, 0.02); near = 2; far = 28; }
@@ -491,13 +529,17 @@
       if (wf.stormK > 0.001) fogC.lerp(_c1.setRGB(0.25, 0.28, 0.32), wf.stormK);
     }
     U2.uFogNear.value = near; U2.uFogFar.value = Math.max(far, near + 1);
+    // ground mist (high fog quality): thick at dawn, light at night, pools in valleys, near lakes and the coast
+    var mist = hour >= 4 && hour < 9 ? Math.sin((hour - 4) / 5 * Math.PI) * 0.6 : (game.night ? 0.22 : 0.05);
+    if (game.weather === 'fog' || game.weather === 'rain') mist += 0.15;
+    U2.uMist.value = settings.fog === 2 && !p.inCave ? mist : 0; U2.uMistY.value = 5;
     renderer.setClearColor(fogC);
     // sun & moon sprites
     var W = LZ.world, cp = cam.position;
     W.sun.position.copy(cp).addScaledVector(_sun, 80); W.sun.lookAt(cp); W.sun.visible = e > -0.1;
     W.sunGlow.position.copy(cp).addScaledVector(_sun, 82); W.sunGlow.lookAt(cp); W.sunGlow.visible = W.sun.visible; W.sunGlow.material.opacity = 0.12 + dusk * 0.2;
     W.moon.position.copy(cp).addScaledVector(_sun, -80); W.moon.lookAt(cp); W.moon.visible = e < 0.1;
-    W.stars.material.opacity = Math.max(0, 1 - dayF * 2.5) * (p.inCave ? 0 : 1);
+    W.stars.material.opacity = Math.max(0, 1 - dayF * 2.5) * (p.inCave ? 0 : 1) * (0.85 + Math.sin(time * 2.3) * 0.08 + Math.sin(time * 5.1) * 0.05) * (game.weather === 'clear' ? 1 : 0.35);
     W.sky.visible = !p.inCave;
     // ambient temperature for survival
     env.ambient = U.lerp(6, 21, dayF) - Math.max(0, p.pos.y - 25) * 0.13;
@@ -505,14 +547,30 @@
   }
 
   // ---------- fire light ----------
+  var _lights = [];
   function updateLights(time){
     var p = game.player, U2 = LZ.U, it = game.inv.slots[game.sel];
     var torch = it && it.id === 'torch' && it.d > 0;
     var fire = LZ.Build.nearest(p.pos.x, p.pos.z, 'campfire', 45, true);
     var fl = 0.85 + Math.sin(time * 13) * 0.08 + Math.sin(time * 29) * 0.05;
     var k = (1 - game.dayF * 0.75);
-    if (torch){ U2.uFirePos.value.set(cam.position.x, cam.position.y + 0.2, cam.position.z); U2.uFireCol.value.setRGB(1.0, 0.6, 0.25).multiplyScalar(1.1 * fl * k); U2.uFireR.value = 13; }
-    else if (fire){ U2.uFirePos.value.set(fire.x, fire.y + 0.9, fire.z); U2.uFireCol.value.setRGB(1.0, 0.55, 0.2).multiplyScalar(1.3 * fl * k); U2.uFireR.value = 18; }
+    // light sources: the held torch, burning campfires and placed torches; the lighting quality sets how many are used at once
+    _lights.length = 0;
+    if (torch) _lights.push({ x: cam.position.x, y: cam.position.y + 0.2, z: cam.position.z, r: 13, c: [1.0, 0.6, 0.25], i: 1.1, d: 0, ph: 0 });
+    LZ.Build.list.forEach(function(s, si){
+      if (!(s.fuel > 0) || (s.type !== 'campfire' && s.type !== 'torch_ground' && s.type !== 'torch_wall')) return;
+      var dd = Math.hypot(s.x - p.pos.x, s.z - p.pos.z); if (dd > 45) return;
+      if (s.type === 'campfire') _lights.push({ x: s.x, y: s.y + 0.9, z: s.z, r: 18, c: [1.0, 0.55, 0.2], i: 1.3, d: dd, ph: si });
+      else { var fy = s.flame ? s.flame.position.y : s.y + 1.4, fx = s.flame ? s.flame.position.x : s.x, fz = s.flame ? s.flame.position.z : s.z; _lights.push({ x: fx, y: fy, z: fz, r: 10, c: [1.0, 0.58, 0.24], i: 0.95, d: dd + 0.5, ph: si }); }
+    });
+    _lights.sort(function(a, b){ return a.d - b.d; });
+    var nL = LIGHTS_N[settings.light] || 1;
+    for (var li = 0; li < 4; li++){
+      var L = _lights[li], P3 = U2.uLP.value[li], C3 = U2.uLC.value[li];
+      if (L && li < nL){ var f2 = li === 0 ? fl : 0.85 + Math.sin(time * 11 + L.ph * 1.7) * 0.08 + Math.sin(time * 23 + L.ph) * 0.05; P3.set(L.x, L.y, L.z); C3.set(L.c[0], L.c[1], L.c[2]).multiplyScalar(L.i * f2 * k); U2.uLR.value[li] = L.r; }
+      else { P3.set(0, -999, 0); C3.set(0, 0, 0); }
+    }
+    if (_lights[0]){ U2.uFirePos.value.set(_lights[0].x, _lights[0].y, _lights[0].z); U2.uFireCol.value.setRGB(U2.uLC.value[0].x, U2.uLC.value[0].y, U2.uLC.value[0].z); U2.uFireR.value = _lights[0].r; }
     else U2.uFireCol.value.setRGB(0, 0, 0);
     env.torch = torch; env.fireD = 99; env.fire = 0; env.firePan = 0;
     if (fire){
@@ -534,8 +592,11 @@
   var _dir = new T.Vector3(), near = [];
   var RES_INFO = {
     pine: { y: 1.5, n: 'Сосна' }, oak: { y: 1.5, n: 'Дуб' }, deadtree: { y: 1.5, n: 'Сухое дерево' }, bush: { y: 0.5, n: 'Куст' }, berry: { y: 0.6, n: 'Ягодный куст' },
-    rock: { y: 0.15, n: 'Камень' }, boulder: { y: 0.8, n: 'Валун' }, mushroom: { y: 0.2, n: 'Гриб' }, fiber: { y: 0.4, n: 'Волокнистая трава' }, sticks: { y: 0.1, n: 'Ветки' }, scrap: { y: 0.15, n: 'Металлолом' }
+    rock: { y: 0.15, n: 'Камень' }, boulder: { y: 0.8, n: 'Валун' }, mushroom: { y: 0.2, n: 'Гриб' }, fiber: { y: 0.4, n: 'Волокнистая трава' }, sticks: { y: 0.1, n: 'Ветки' }, scrap: { y: 0.15, n: 'Металлолом' },
+    birch: { y: 1.5, n: 'Берёза' }, spruce: { y: 1.5, n: 'Ель' }, driftwood: { y: 0.2, n: 'Плавник (выброшенное море дерево)' }
   };
+  var CRATE_LABEL = { stash: 'Тайник', backpack: 'Брошенный рюкзак', campsite: 'Рюкзак туриста', creature: 'Разорванный рюкзак', note: 'Записка', cabin: 'Сундук', tourist: 'Сундук', hunter: 'Ящик охотника', research: 'Лабораторный кейс', warehouse: 'Складской ящик' };
+  var TRACK_LABEL = { deer: 'Следы оленя', wolf: 'Волчьи следы', creature: 'Огромные трёхпалые следы' };
   function tool(){ var it = game.inv.slots[game.sel]; return it && LZ.ITEMS[it.id].tool ? { it: it, t: LZ.ITEMS[it.id].tool } : null; }
   function findTarget(){
     var p = game.player, eye = cam.position; cam.getWorldDirection(_dir);
@@ -555,13 +616,18 @@
     LZ.world.resNear(p.pos.x, p.pos.z, 4, near);
     for (var i = 0; i < near.length; i++){
       var r = near[i], info = RES_INFO[r.type]; if (!r.alive || r.fallT !== undefined) continue;
-      var tall = r.type === 'pine' || r.type === 'oak' || r.type === 'deadtree';
-      if (tall) consider('res', r, r.x, 0, r.z, 2.7, info.n, r.y + 0.1, r.y + 4.5 * r.s);
-      else if (r.type === 'boulder') consider('res', r, r.x, 0, r.z, 2.4 + r.s, info.n, r.y, r.y + 1.3 * r.s);
+      var tall = LZ.isTree(r.type);
+      if (tall) consider('res', r, r.x, 0, r.z, 2.7, info.n, r.y + 0.1, r.y + 4.5 * r.s * (r.sy || 1));
+      else if (r.type === 'boulder') consider('res', r, r.x, 0, r.z, 2.4 + r.s, info.n, r.y, r.y + 1.3 * r.s * (r.sy || 1));
       else consider('res', r, r.x, r.y + Math.min(info.y * r.s, eye.y - r.y), r.z, 2.6, info.n);
     }
     var g = game.gen;
-    g.crates.forEach(function(c){ if (!c.looted && Math.abs(c.x - p.pos.x) < 4 && Math.abs(c.z - p.pos.z) < 4) consider('crate', c, c.x, c.y + 0.5, c.z, 2.4, c.kind === 'stash' ? 'Тайник' : 'Ящик'); });
+    g.crates.forEach(function(c){ if (!c.looted && Math.abs(c.x - p.pos.x) < 4 && Math.abs(c.z - p.pos.z) < 4) consider('crate', c, c.x, c.y + (c.kind === 'note' ? 0.05 : (c.kind === 'backpack' || c.kind === 'campsite' || c.kind === 'creature' ? 0.3 : 0.5)), c.z, 2.4, CRATE_LABEL[c.kind] || 'Ящик'); });
+    (g.tracks || []).forEach(function(tr, ti){
+      if (tr.cx === undefined || Math.abs(tr.cx - p.pos.x) > 40 || Math.abs(tr.cz - p.pos.z) > 40) return;
+      for (var k = 0; k < tr.pts.length; k += 2){ var pt = tr.pts[k]; if (Math.abs(pt[0] - p.pos.x) < 3 && Math.abs(pt[1] - p.pos.z) < 3) consider('track', tr, pt[0], g.h(pt[0], pt[1]) + 0.05, pt[1], 3.0, TRACK_LABEL[tr.type]); }
+    });
+    if (LZ.Explore) LZ.Explore.targets(p.pos, consider);
     g.cars.forEach(function(c){ if (!game.salvaged[c.id] && Math.abs(c.x - p.pos.x) < 6 && Math.abs(c.z - p.pos.z) < 6) consider('car', c, c.x, 0, c.z, 3.6, 'Разбитый автомобиль', c.y + 0.3, c.y + 1.6); });
     LZ.Build.list.forEach(function(s){
       if (Math.abs(s.x - p.pos.x) > 5 || Math.abs(s.z - p.pos.z) > 5) return;
@@ -573,7 +639,7 @@
       } else if (s.type === 'door'){
         var dc = Math.cos(s.rot + (s.ang || 0)), dsn = Math.sin(s.rot + (s.ang || 0)), hg = LZ.Build.hinge(s), dm = LZ.Build.DOOR_W / 2;
         consider('struct', s, hg[0] + dm * dc, 0, hg[1] - dm * dsn, 3.2, LZ.Build.DEFS[s.type].n, s.y + 0.4, s.y + 2.0);
-      } else consider('struct', s, s.x, s.y + 0.5, s.z, 3.2, LZ.Build.DEFS[s.type].n);
+      } else consider('struct', s, s.x, s.y + (s.type === 'ceiling' && !s.legacy ? 0.02 : 0.5), s.z, 3.2, LZ.Build.DEFS[s.type].n);
     });
     LZ.Animals.list.forEach(function(a){ if (a.dead && Math.abs(a.x - p.pos.x) < 4 && Math.abs(a.z - p.pos.z) < 4) consider('carcass', a, a.x, a.y + 0.3, a.z, 2.6, 'Туша: ' + a.def.name); });
     if (!best){
@@ -595,7 +661,7 @@
     switch (tg.kind){
       case 'res':
         var r = tg.ref;
-        if (r.type === 'pine' || r.type === 'oak' || r.type === 'deadtree'){
+        if (LZ.isTree(r.type)){
           var s = game.rstate[r.id], max = RES[r.type].hp, hp = s ? s.hp : max, tw = s ? s.tw : RES[r.type].tw;
           return tg.label + ' ' + bar(hp, max) + '<br>' + (axe ? A + ' Рубить' : '<span class="muted">рубить можно только топором</span>') + (tw > 0 ? ' · ' + E + ' Обломать ветки (' + tw + ')' : '');
         }
@@ -606,7 +672,9 @@
         }
         if (r.type === 'berry') return tg.label + '<br>' + E + ' Собрать ягоды';
         return tg.label + '<br>' + E + ' Собрать';
-      case 'crate': return tg.label + '<br>' + E + ' Обыскать';
+      case 'crate': return tg.label + '<br>' + E + (tg.ref.kind === 'note' ? ' Прочитать' : ' Обыскать');
+      case 'track': return tg.label + '<br>' + E + ' Изучить следы';
+      case 'find': return tg.label + '<br>' + E + ' ' + (tg.ref.verb || 'Обыскать');
       case 'car': return tg.label + '<br>' + E + ' Разобрать на металл';
       case 'struct': return tg.label + '<br>' + E + ' Взаимодействовать';
       case 'carcass': return tg.label + '<br>' + E + ' Освежевать';
@@ -628,6 +696,7 @@
   // hp: axe strikes to fell, tw: armfuls of twigs by hand, ch: stone chips (boulder), regrow: game hours
   var RES = {
     pine: { hp: 6, tw: 2, regrow: 120, n: 'Сосна' }, oak: { hp: 8, tw: 2, regrow: 120, n: 'Дуб' }, deadtree: { hp: 3, tw: 2, regrow: 120, n: 'Сухое дерево' },
+    birch: { hp: 6, tw: 2, regrow: 120, n: 'Берёза' }, spruce: { hp: 7, tw: 2, regrow: 120, n: 'Ель' }, driftwood: { regrow: 72 },
     boulder: { ch: 5, regrow: 96, n: 'Валун' }, rock: { regrow: 48 }, bush: { regrow: 36 }, berry: { regrow: 30 }, mushroom: { regrow: 36 }, fiber: { regrow: 30 }, sticks: { regrow: 30 }, scrap: { regrow: 168 }
   };
   LZ.RES = RES;
@@ -639,7 +708,7 @@
   function removeRes(r){ game.removed[r.id] = game.T + ((RES[r.type] && RES[r.type].regrow) || 48); LZ.world.setResAlive(r, false); }
   function startGather(tg){
     var dur = 0.7;
-    if (tg.kind === 'car') dur = 2.2; else if (tg.kind === 'crate') dur = 1.1; else if (tg.kind === 'carcass') dur = 1.8; else if (tg.kind === 'water') dur = 0.9;
+    if (tg.kind === 'car') dur = 2.2; else if (tg.kind === 'crate') dur = tg.ref.kind === 'note' ? 0.5 : 1.1; else if (tg.kind === 'track') dur = 1.2; else if (tg.kind === 'find') dur = 1.0; else if (tg.kind === 'carcass') dur = 1.8; else if (tg.kind === 'water') dur = 0.9;
     else if (tg.kind === 'res' && (tg.ref.type === 'berry' || tg.ref.type === 'fiber' || tg.ref.type === 'bush')) dur = 0.9;
     gathering = { tg: tg, t: 0, dur: dur, fx: 0 };
   }
@@ -648,12 +717,13 @@
     var tg = gathering.tg; gathering.fx -= dt;
     if (gathering.fx > 0) return; gathering.fx = 0.22;
     if (tg.kind === 'res'){
-      var r = tg.ref, col = { bush: 0x55703f, berry: 0x55703f, fiber: 0x9a9f62, sticks: 0x6b4a2c, rock: 0x8a8780, mushroom: 0xe8dcc0, scrap: 0x7a6a5a, pine: 0x3a5a34, oak: 0x55723a, deadtree: 0x6e6052 }[r.type] || 0x888888;
-      var hy = (r.type === 'pine' || r.type === 'oak') ? 2.2 : 0.4;
+      var r = tg.ref, col = { bush: 0x55703f, berry: 0x55703f, fiber: 0x9a9f62, sticks: 0x6b4a2c, rock: 0x8a8780, mushroom: 0xe8dcc0, scrap: 0x7a6a5a, pine: 0x3a5a34, oak: 0x55723a, deadtree: 0x6e6052, birch: 0x7c9c4a, spruce: 0x2f4b33, driftwood: 0xa8a08e }[r.type] || 0x888888;
+      var hy = LZ.isTree(r.type) && r.type !== 'deadtree' ? 2.2 : 0.4;
       game.burst(r.x, r.y + hy, r.z, col, 3, 1.2, 1.5, hy > 1 ? 3 : 9);
-      if (r.type === 'pine' || r.type === 'oak' || r.type === 'deadtree' || r.type === 'bush' || r.type === 'berry') shakeRes(r, 0.06);
-      LZ.audio.sfx(r.type === 'rock' ? 'stone' : (r.type === 'scrap' ? 'metal' : 'rustle'), r.x, r.y + hy, r.z);
-    } else if (tg.kind === 'car' || tg.kind === 'crate'){ LZ.audio.sfx('metal', tg.ref.x, tg.ref.y + 0.8, tg.ref.z); game.burst(tg.ref.x, tg.ref.y + 0.8, tg.ref.z, 0x8a6a4a, 2, 1.5, 2); }
+      if (LZ.isTree(r.type) || r.type === 'bush' || r.type === 'berry') shakeRes(r, 0.06);
+      // quiet handling noise while gathering; the full sound plays once when the item is taken
+      if (gathering.n = (gathering.n || 0) + 1, gathering.n % 2 === 1) LZ.audio.sfx('rustle', r.x, r.y + hy, r.z, 0.6);
+    } else if (tg.kind === 'car' || tg.kind === 'crate'){ if (tg.kind === 'car' && (gathering.n = (gathering.n || 0) + 1) % 3 === 1) LZ.audio.sfx('metal', tg.ref.x, tg.ref.y + 0.8, tg.ref.z); else if (tg.kind === 'crate' && tg.ref.kind !== 'note') LZ.audio.sfx('rustle', tg.ref.x, tg.ref.y + 0.5, tg.ref.z); game.burst(tg.ref.x, tg.ref.y + 0.8, tg.ref.z, 0x8a6a4a, 2, 1.5, 2); }
     else if (tg.kind === 'carcass'){ game.burst(tg.ref.x, tg.ref.y + 0.3, tg.ref.z, 0x8a2020, 2, 1, 1.5); }
   }
   function finishGather(tg){
@@ -661,22 +731,29 @@
     if (tg.kind === 'res'){
       var r = tg.ref;
       switch (r.type){
-        case 'berry': give('berries', rnd(3, 5)); LZ.audio.sfx('pickup', r.x, r.y + 0.5, r.z); removeRes(r); break;
-        case 'bush': give('leaves', rnd(2, 4)); give('stick', rnd(1, 2)); LZ.audio.sfx('pickup', r.x, r.y + 0.5, r.z); removeRes(r); break;
-        case 'mushroom': give('mushroom', rnd(1, 2)); LZ.audio.sfx('pickup', r.x, r.y, r.z); removeRes(r); break;
-        case 'fiber': give('fiber', rnd(2, 3)); LZ.audio.sfx('pickup', r.x, r.y, r.z); removeRes(r); break;
-        case 'sticks': give('stick', rnd(2, 4)); LZ.audio.sfx('pickup', r.x, r.y, r.z); removeRes(r); break;
+        case 'berry': give('berries', rnd(3, 5)); LZ.audio.sfx('plant', r.x, r.y + 0.5, r.z); removeRes(r); break;
+        case 'bush': give('leaves', rnd(2, 4)); give('stick', rnd(1, 2)); LZ.audio.sfx('plant', r.x, r.y + 0.5, r.z); removeRes(r); break;
+        case 'mushroom': give('mushroom', rnd(1, 2)); LZ.audio.sfx('plant', r.x, r.y, r.z); removeRes(r); break;
+        case 'fiber': give('fiber', rnd(2, 3)); LZ.audio.sfx('plant', r.x, r.y, r.z); removeRes(r); break;
+        case 'sticks': give('stick', rnd(2, 4)); LZ.audio.sfx('sticks', r.x, r.y, r.z); removeRes(r); break;
+        case 'driftwood': give('stick', rnd(2, 3)); give('wood', 1); LZ.audio.sfx('sticks', r.x, r.y, r.z); removeRes(r); break;
         case 'rock': give('stone', rnd(2, 3)); LZ.audio.sfx('stone', r.x, r.y, r.z); removeRes(r); break;
         case 'scrap': give('scrap', rnd(1, 3)); LZ.audio.sfx('metal', r.x, r.y, r.z); removeRes(r); break;
-        case 'pine': case 'oak': case 'deadtree':
+        case 'pine': case 'oak': case 'deadtree': case 'birch': case 'spruce':
           var s = rs(r);
           if (s.tw > 0){ s.tw--; give('stick', 1); if (r.type !== 'deadtree') give('leaves', 1); LZ.audio.sfx('pickup', r.x, r.y + 2, r.z); game.dirty = true; }
           else LZ.ui.notify(null, 'Нижние ветки уже обломаны. Чтобы получить древесину, рубите топором', 'warn');
           break;
         case 'boulder': LZ.ui.notify(null, 'Валун можна розбити лише сокирою (удар)', 'warn'); break;
       }
+    } else if (tg.kind === 'crate' && tg.ref.kind === 'note'){
+      readNote(tg.ref); game.looted[tg.ref.id] = 1; LZ.world.setCrateLooted(tg.ref); game.dirty = true;
+    } else if (tg.kind === 'track'){
+      if (LZ.Explore) LZ.Explore.examineTrack(tg.ref);
+    } else if (tg.kind === 'find'){
+      if (LZ.Explore) LZ.Explore.takeFind(tg.ref, give, rnd);
     } else if (tg.kind === 'crate'){
-      var c = tg.ref, loot = { military: [['canned', 1, 2], ['bandage', 1, 2], ['scrap', 2, 4], ['water_c', 1, 2], ['medkit', 0, 1]], house: [['canned', 1, 1], ['water_c', 1, 1], ['flask', 0, 1], ['torch', 1, 1], ['stick', 2, 4]], cave: [['scrap', 3, 5], ['medkit', 1, 1], ['canned', 1, 2], ['axe_metal', 0, 1]], stash: [['canned', 1, 1], ['bandage', 1, 1], ['water_c', 1, 1], ['scrap', 1, 2]] }[c.kind];
+      var c = tg.ref, loot = LOOT[c.kind] || LOOT.stash;
       var any = false;
       loot.forEach(function(l){ var n = rnd(l[1], l[2]); if (n > 0){ give(l[0], n); any = true; } });
       if (!any) give('scrap', 1);
@@ -693,6 +770,28 @@
       else { p.stats.water = Math.max(0, p.stats.water - 5); LZ.audio.sfx('splash'); LZ.ui.notify(null, 'Солона вода! Спрага лише посилилась', 'warn'); }
     }
   }
+
+  var LOOT = {
+    military: [['canned', 1, 2], ['bandage', 1, 2], ['scrap', 2, 4], ['water_c', 1, 2], ['medkit', 0, 1]], house: [['canned', 1, 1], ['water_c', 1, 1], ['flask', 0, 1], ['torch', 1, 1], ['stick', 2, 4]],
+    cave: [['scrap', 3, 5], ['medkit', 1, 1], ['canned', 1, 2], ['axe_metal', 0, 1]], stash: [['canned', 1, 1], ['bandage', 1, 1], ['water_c', 1, 1], ['scrap', 1, 2]],
+    // Alpha 3.1 places
+    backpack: [['berries', 0, 3], ['water_c', 0, 1], ['bandage', 0, 1], ['fiber', 1, 3], ['torch', 0, 1]],
+    campsite: [['canned', 0, 1], ['water_c', 1, 1], ['torch', 0, 1], ['stick', 1, 3], ['flask', 0, 1]],
+    hunter: [['meat_c', 1, 2], ['spear', 0, 1], ['fiber', 2, 3], ['bandage', 0, 1], ['torch', 1, 1]],
+    cabin: [['canned', 1, 1], ['water_c', 0, 1], ['wood', 2, 3], ['torch', 0, 1], ['bandage', 0, 1]],
+    warehouse: [['scrap', 2, 5], ['canned', 0, 2], ['flask', 0, 1], ['bandage', 0, 1]],
+    research: [['medkit', 1, 1], ['bandage', 1, 2], ['water_c', 1, 2], ['scrap', 1, 3], ['canned', 0, 1]],
+    tourist: [['canned', 1, 2], ['water_c', 1, 1], ['flask', 0, 1], ['torch', 0, 1], ['berries', 0, 2]],
+    creature: [['medkit', 0, 1], ['canned', 1, 2], ['axe_metal', 0, 1], ['spear_metal', 0, 1], ['scrap', 1, 3]]
+  };
+  LZ.LOOT = LOOT;
+  function readNote(c){
+    var n = c.note || { text: 'Бумага размокла, слов не разобрать.' };
+    if (n.key && !game.discovered[n.key]){ game.discovered[n.key] = 1; game.dirty = true; }
+    LZ.ui.openNote('Записка', n.text + (n.key ? '<p class="muted">Место отмечено на карте (' + (LZ.input.touch ? '🗺' : 'M') + ').</p>' : ''));
+    LZ.audio.sfx('pickup', c.x, c.y, c.z);
+  }
+  game.readNote = readNote;
 
   // ---------- actions ----------
   var atkCD = 0, pendingHit = null;
@@ -786,19 +885,19 @@
     var tg = findTarget();
     if (tg && tg.kind === 'res'){
       var r = tg.ref, hx = cam.position.x + _dir.x * Math.min(tg.d, 1.8), hy = cam.position.y + _dir.y * Math.min(tg.d, 1.8), hz = cam.position.z + _dir.z * Math.min(tg.d, 1.8);
-      if (r.type === 'pine' || r.type === 'oak' || r.type === 'deadtree'){
+      if (LZ.isTree(r.type)){
         if (kind !== 'axe'){ LZ.audio.sfx('thud', r.x, r.y + 1, r.z); shakeRes(r, 0.015); LZ.ui.notify(null, 'Без топора дерево не срубить. Создайте каменный топор (Крафт)', 'warn'); return; }
         var s = rs(r); s.hp = Math.max(0, s.hp - tl.chop); game.dirty = true;
         LZ.audio.sfx('chop', r.x, r.y + 1.2, r.z); wear(it, 1); game.shake = 0.018;
         shakeRes(r, 0.05 + 0.02 * tl.chop);
-        game.burst(hx, hy, hz, 0xc8a070, 6, 3, 2.5); game.burst(r.x, r.y + 3.5 * r.s, r.z, r.type === 'oak' ? 0x55723a : 0x3a5a34, r.type === 'deadtree' ? 0 : 4, 2, 0.5, 2);
+        game.burst(hx, hy, hz, 0xc8a070, 6, 3, 2.5); game.burst(r.x, r.y + 3.5 * r.s, r.z, r.type === 'oak' ? 0x55723a : (r.type === 'birch' ? 0x7c9c4a : 0x3a5a34), r.type === 'deadtree' ? 0 : 4, 2, 0.5, 2);
         if (s.hp <= 0) fellTree(r);
         return;
       }
       if (r.type === 'boulder'){
         var sb = rs(r);
         if (kind !== 'axe'){ LZ.audio.sfx('thud', r.x, r.y + 0.5, r.z); LZ.ui.notify(null, 'Нужен топор, чтобы отколоть камень', 'warn'); return; }
-        LZ.audio.sfx('stone', r.x, r.y + 0.5, r.z); game.shake = 0.015;
+        LZ.audio.sfx('stonehit', r.x, r.y + 0.5, r.z); game.shake = 0.015;
         game.burst(hx, hy, hz, 0x9a978e, 6, 3, 2.5); game.burst(hx, hy, hz, 0xffe0a0, 2, 4, 2);
         if (sb.ch > 0){ wear(it, 2); sb.ch--; give('stone', 1); if (sb.ch === 0){ sb.t = game.T + RES.boulder.regrow; LZ.ui.notify(null, 'Валун исчерпан. Камень здесь появится нескоро', 'info'); } game.dirty = true; }
         else LZ.ui.notify(null, 'С этого валуна больше ничего не отколоть', 'warn');
@@ -820,7 +919,7 @@
       if (r.fallT >= Math.PI / 2 - 0.05){
         // impact: dust + leaves, then the trunk is gone and a stump stays
         var tx = r.x + Math.cos(r.fallDir + Math.PI / 2) * 3 * r.s, tz = r.z + Math.sin(r.fallDir + Math.PI / 2) * 3 * r.s;
-        game.burst(r.x, r.y + 0.5, r.z, 0x8a7a60, 10, 4, 1.5); game.burst(tx, r.y + 1, tz, r.type === 'oak' ? 0x55723a : 0x3a5a34, 12, 5, 2, 4);
+        game.burst(r.x, r.y + 0.5, r.z, 0x8a7a60, 10, 4, 1.5); game.burst(tx, r.y + 1, tz, r.type === 'oak' ? 0x55723a : (r.type === 'birch' ? 0x7c9c4a : 0x3a5a34), 12, 5, 2, 4);
         delete r.fallT; r.fallV = 0; falling.splice(i, 1); removeRes(r); delete game.rstate[r.id];
         if (r.type === 'deadtree'){ give('wood', rnd(1, 2)); give('stick', rnd(2, 3)); }
         else { give('wood', r.type === 'oak' ? rnd(5, 6) : rnd(3, 4)); give('stick', rnd(1, 2)); give('leaves', rnd(2, 3)); }
@@ -833,6 +932,7 @@
     for (var id in game.removed){
       if (game.T >= game.removed[id]){
         var r = g.res[id];
+        if (!r || r.blocked){ delete game.removed[id]; continue; }
         if (Math.hypot(r.x - p.pos.x, r.z - p.pos.z) < 40) continue; // never regrow in front of the player
         var blocked = LZ.Build.list.some(function(s){ return Math.hypot(s.x - r.x, s.z - r.z) < 2.5; });
         if (blocked) continue;
@@ -921,6 +1021,7 @@
     g.houses.forEach(function(h, i){ chk('house' + i, h.x, h.z, 25, 'заброшенный дом'); });
     g.caves.forEach(function(c, i){ chk('cave' + i, c.x, c.z, 20, 'пещера'); });
     g.lakes.forEach(function(l, i){ chk('lake' + i, l.x, l.z, l.r + 15, 'озеро'); });
+    (g.pois || []).forEach(function(q, i){ if (!q.hidden) chk('poi' + i, q.x, q.z, q.r + 14, q.n); });
   }
 
   // ---------- audio environment ----------
@@ -932,18 +1033,18 @@
       var best = 999, bang = 0;
       for (var k = 0; k < 8; k++){
         var a = k / 8 * Math.PI * 2;
-        for (var r = 15; r <= 120; r += 35){ var x = p.pos.x + Math.cos(a) * r, z = p.pos.z + Math.sin(a) * r; if (g.h(x, z) < 0 || x * x + z * z > 560 * 560){ if (r < best){ best = r; bang = a; } break; } }
+        for (var r = 15; r <= 120; r += 35){ var x = p.pos.x + Math.cos(a) * r, z = p.pos.z + Math.sin(a) * r; if (g.h(x, z) < 0 || x * x + z * z > (g.LIMIT - 15) * (g.LIMIT - 15)){ if (r < best){ best = r; bang = a; } break; } }
       }
       if (g.h(p.pos.x, p.pos.z) < 1) best = Math.min(best, 5);
       aEnv.sea.d = best;
       var dirA = Math.atan2(Math.sin(bang), Math.cos(bang)), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
       aEnv.sea.pan = Math.cos(dirA) * rx + Math.sin(dirA) * rz;
-      LZ.world.resNear(p.pos.x, p.pos.z, 14, near); var trees = 0; near.forEach(function(r){ if (r.alive && (r.type === 'pine' || r.type === 'oak')) trees++; });
+      LZ.world.resNear(p.pos.x, p.pos.z, 14, near); var trees = 0; near.forEach(function(r){ if (r.alive && LZ.isTree(r.type) && r.type !== 'deadtree') trees++; });
       aEnv.forest = Math.min(1, trees / 12);
       var rv = g.riverInfo(p.pos.x, p.pos.z, { d: 0, cl: 0, w: 0 }); aEnv.fresh = Math.max(0, rv.d - rv.w);
       aEnv.alt01 = Math.min(1, Math.max(0, (p.pos.y - 40) / 40));
     }
-    aEnv.night = game.night; aEnv.cave = p.inCave; aEnv.time = time; aEnv.yaw = p.yaw; aEnv.fireD = env.fireD; aEnv.firePan = env.firePan;
+    aEnv.night = game.night; aEnv.cave = p.inCave; aEnv.inside = p.inHouse || p.underRoof; aEnv.weather = game.weather; aEnv.time = time; aEnv.yaw = p.yaw; aEnv.fireD = env.fireD; aEnv.firePan = env.firePan;
     LZ.audio.update(dt, cam, aEnv);
   }
 
@@ -1003,6 +1104,7 @@
       LZ.Build.update(cam); LZ.Build.tick(dt, time);
       updateFalling(dt); updateShaking(dt); updateFx(dt);
       LZ.Animals.update(dt, p, game.night, game.q);
+      if (LZ.Explore) LZ.Explore.update(dt, p);
       updateLights(time);
       updateSky(dt);
       updateViewModel(dt, time); survivalWarnings();

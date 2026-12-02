@@ -12,7 +12,7 @@
     bed:       { n: 'Кровать', kit: 'kit_bed', rad: 0.85, placeR: 0.75, mat: 'plank', sleep: 100, warm: 6 },
     wall:      { n: 'Деревянная стена', kit: 'kit_wall', rad: 0.5, placeR: 0.35, mat: 'plank', snap: 'wall' },
     floor:     { n: 'Деревянный пол', kit: 'kit_floor', rad: 0.4, placeR: 0.3, mat: 'plank', snap: 'floor' },
-    ceiling:   { n: 'Деревянный потолок', kit: 'kit_ceiling', rad: 0.4, placeR: 0.3, mat: 'plank', snap: 'floor' },
+    ceiling:   { n: 'Деревянный потолок', kit: 'kit_ceiling', rad: 0.4, placeR: 0.3, mat: 'plank', snap: 'ceiling' },
     doorframe: { n: 'Дверной проём', kit: 'kit_doorframe', rad: 0.5, placeR: 0.35, mat: 'plank', snap: 'wall' },
     door:      { n: 'Деревянная дверь', kit: 'kit_door', rad: 0.4, placeR: 0.25, mat: 'plank', snap: 'door' },
     window:    { n: 'Оконный проём', kit: 'kit_window', rad: 0.5, placeR: 0.35, mat: 'plank', snap: 'wall' },
@@ -62,7 +62,10 @@
 
     // --- modular building (Alpha 3.0) ---
     M.floor = G.merge([G.box(3.0, 0.12, 3.0, 0x8a6a40, [0, 0.06, 0]), G.box(3.05, 0.04, 3.05, 0x5a4020, [0, 0.01, 0])], 1);
-    M.ceiling = G.merge([G.box(3.1, 0.1, 3.1, 0x7a5a34, [0, 2.55, 0]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, 1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, 1.4])], 1);
+    // old free-standing canopy (kept only so ceilings from Alpha 3.0 saves still load)
+    M.ceilingLegacy = G.merge([G.box(3.1, 0.1, 3.1, 0x7a5a34, [0, 2.55, 0]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, 1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, 1.4])], 1);
+    // ceiling section: plank deck that rests on the wall tops (sized to the room, see B.ceilGeo)
+    M.ceiling = B.ceilGeo(3.1, 3.1);
     // doorframe: the palisade wall with its three middle logs cut out (opening 1.4 m wide, 2.15 m high)
     // and a lintel; short log stubs above the lintel keep the wall line continuous.
     var DW = B.DOOR_W, DH = B.DOOR_H, df = [];
@@ -122,6 +125,96 @@
     M.latchKeeper = G.merge([G.box(0.06, 0.03, 0.09, 0x2a2a28, [0, 0.05, 0]), G.box(0.06, 0.03, 0.09, 0x2a2a28, [0, -0.05, 0]), G.box(0.06, 0.13, 0.02, 0x2a2a28, [0, 0, 0.045])], 1);
     B.ghostMat = new T.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.4, depthWrite: false, fog: false });
   };
+  // ---------- ceilings: sections laid on top of the walls ----------
+  B.WALL_TOP = 2.6;       // top of the wall logs above the wall base
+  B.CEIL_T = 0.12;        // deck thickness
+  var _cg = {};
+  B.ceilGeo = function(w, d){
+    var key = w.toFixed(2) + 'x' + d.toFixed(2); if (_cg[key]) return _cg[key];
+    var parts = [G.box(w, B.CEIL_T, d, 0x7a5a34, [0, B.CEIL_T / 2 + 0.005, 0], null, 0.08)];
+    // joists under the deck run between the supporting walls (hidden inside the wall logs at their ends)
+    [-0.3, 0.3].forEach(function(f){ parts.push(G.box(0.12, 0.12, d - 0.04, 0x5a4020, [w * f, -0.055, 0], null, 0.05)); });
+    for (var i = -1; i <= 1; i++) parts.push(G.box(w - 0.02, 0.02, 0.06, 0x4a3018, [0, B.CEIL_T + 0.015, i * d / 3.2], null, 0.03)); // plank seams on top
+    return (_cg[key] = G.merge(parts, 1));
+  };
+  function wallLike(t){ return t === 'wall' || t === 'doorframe' || t === 'window'; }
+  function parallel(a, b, tol){ var d = Math.abs(U.angDiff(a, b)) % Math.PI; return d < tol || Math.PI - d < tol; }
+  // how a candidate section (centre cx,cz, height y, rotation rot, size w x d) is held: walls under its edges, sections next to it
+  B.ceilSupport = function(cx, cz, y, rot, w, d, skip){
+    var c = Math.cos(rot), sn = Math.sin(rot), walls = 0, ceils = 0, overlap = false, edges = [0, 0, 0, 0];
+    B.list.forEach(function(s){
+      if (s === skip) return;
+      var dx = s.x - cx, dz = s.z - cz, lx = dx * c - dz * sn, lz = dx * sn + dz * c; // local: x along the wall that defines the section, z across
+      if (wallLike(s.type)){
+        if (Math.abs(s.y + B.WALL_TOP - y) > 0.45) return;
+        if (parallel(s.rot, rot, 0.3)){ if (Math.abs(Math.abs(lz) - d / 2) < 0.45 && Math.abs(lx) < w / 2 + 0.2){ edges[lz > 0 ? 0 : 1] = 1; } }
+        else if (parallel(s.rot, rot + Math.PI / 2, 0.3)){ if (Math.abs(Math.abs(lx) - w / 2) < 0.45 && Math.abs(lz) < d / 2 + 0.2){ edges[lx > 0 ? 2 : 3] = 1; } }
+      } else if (s.type === 'ceiling' && !s.legacy){
+        if (Math.abs(s.y - y) > 0.3) return;
+        var ax = Math.abs(lx), az = Math.abs(lz), sx2 = (w + s.w) / 2, sz2 = (d + s.d) / 2;
+        if (ax < sx2 - 0.3 && az < sz2 - 0.3) overlap = true;
+        else if ((ax < sx2 - 0.5 && Math.abs(az - sz2) < 0.3) || (az < sz2 - 0.5 && Math.abs(ax - sx2) < 0.3)) ceils++; // shares a whole edge
+      }
+    });
+    walls = edges[0] + edges[1] + edges[2] + edges[3];
+    // held by two walls (a room), by one wall and two neighbouring sections, or (middle of a big room) by three sections; never a lone canopy
+    return { walls: walls, ceils: ceils, overlap: overlap, ok: !overlap && (walls >= 2 || (walls === 1 && ceils >= 2) || ceils >= 3) };
+  };
+  // ceiling section candidates around the aim point: next to a wall (sized to the room), or next to an existing section
+  B.ceilSpot = function(cam){
+    var p = LZ.game.player, list = [], tops = [];
+    B.list.forEach(function(s){ if (wallLike(s.type) && Math.abs(s.x - p.pos.x) < 12 && Math.abs(s.z - p.pos.z) < 12){ list.push(s); tops.push(s.y + B.WALL_TOP); } });
+    var ceils = B.list.filter(function(s){ return s.type === 'ceiling' && !s.legacy && Math.abs(s.x - p.pos.x) < 14 && Math.abs(s.z - p.pos.z) < 14; });
+    ceils.forEach(function(s){ tops.push(s.y); });
+    if (!tops.length) return { ok: false, why: 'Потолок кладётся сверху на стены: сначала постройте стены комнаты' };
+    cam.getWorldDirection(_dir);
+    var aim = null, bestT = 1e9;
+    tops.forEach(function(H){ if (Math.abs(_dir.y) < 0.02) return; var t = (H - cam.position.y) / _dir.y; if (t > 0.3 && t < 10 && t < bestT){ bestT = t; aim = [cam.position.x + _dir.x * t, cam.position.z + _dir.z * t]; } });
+    if (!aim) aim = [cam.position.x + _dir.x * 4, cam.position.z + _dir.z * 4];
+    var cands = [];
+    list.forEach(function(wl){
+      var H = wl.y + B.WALL_TOP, c = Math.cos(wl.rot), sn = Math.sin(wl.rot), nx = Math.sin(wl.rot), nz = Math.cos(wl.rot);
+      [1, -1].forEach(function(side){
+        // the room depth is the distance to the opposite parallel wall on this side
+        var depth = 3.1, bestD = 1e9;
+        list.forEach(function(o){
+          if (o === wl || !parallel(o.rot, wl.rot, 0.3) || Math.abs(o.y + B.WALL_TOP - H) > 0.45) return;
+          var dx = o.x - wl.x, dz = o.z - wl.z, across = (dx * nx + dz * nz) * side, along = dx * c - dz * sn;
+          if (across > 1.8 && across < 4.6 && Math.abs(along) < 1.2 && across < bestD){ bestD = across; depth = across; }
+        });
+        cands.push({ x: wl.x + nx * side * depth / 2, z: wl.z + nz * side * depth / 2, y: H, rot: wl.rot, w: 3.1, d: depth });
+      });
+    });
+    ceils.forEach(function(s){
+      var c = Math.cos(s.rot), sn = Math.sin(s.rot), nx = Math.sin(s.rot), nz = Math.cos(s.rot);
+      [1, -1].forEach(function(k){
+        cands.push({ x: s.x + c * k * s.w, z: s.z - sn * k * s.w, y: s.y, rot: s.rot, w: s.w, d: s.d });
+        cands.push({ x: s.x + nx * k * (s.d / 2 + 1.55), z: s.z + nz * k * (s.d / 2 + 1.55), y: s.y, rot: s.rot, w: s.w, d: 3.1 });
+      });
+    });
+    var best = null, bd = 2.6, why = 'Наведите на верх стен: потолок ложится на стены';
+    cands.forEach(function(cd){
+      var dd = Math.hypot(cd.x - aim[0], cd.z - aim[1]); if (dd > bd + 1.2) return;
+      var sup = B.ceilSupport(cd.x, cd.z, cd.y, cd.rot, cd.w, cd.d);
+      cd.sup = sup;
+      var score = dd - (sup.ok ? 1.2 : 0) - sup.walls * 0.05;
+      if (score < bd){ bd = score; best = cd; }
+    });
+    if (!best) return { ok: false, why: why, x: aim[0], z: aim[1], y: tops[0], rot: p.yaw, w: 3.1, d: 3.1 };
+    best.ok = best.sup.ok;
+    if (!best.ok) best.why = best.sup.overlap ? 'Здесь уже есть потолок' : 'Потолку нужна опора: две стены комнаты (или стена и две соседние секции)';
+    return best;
+  };
+  // is there a built ceiling (or an old canopy) right above this point?
+  B.roofAt = function(x, z, y){
+    for (var i = 0; i < B.list.length; i++){
+      var s = B.list[i]; if (s.type !== 'ceiling') continue;
+      var top = s.legacy ? s.y + 2.5 : s.y; if (top < y + 1.2 || top > y + 4.5) continue;
+      var c = Math.cos(s.rot), sn = Math.sin(s.rot), dx = x - s.x, dz = z - s.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (Math.abs(lx) <= (s.w || 3.1) / 2 && Math.abs(lz) <= (s.d || 3.1) / 2) return true;
+    }
+    return false;
+  };
     B.colliders = function(s){
     var cols = [], y = s.y, W = LZ.world;
     if (s.type === 'campfire') cols.push(LZ.Col.add({ t: 'c', x: s.x, z: s.z, r: 0.5, y0: y - 1, y1: y + 0.55 }));
@@ -162,9 +255,15 @@
     var g = LZ.world.g, y = g.h(x, z), def = B.DEFS[type];
     // torches remember the surface they stand on (floor, boulder, wall height)
     if ((type === 'torch_ground' || type === 'torch_wall') && data && data.y !== undefined && data.y !== null) y = data.y;
-    var mesh = new T.Mesh(B.models[type], LZ.world.mats[def.mat]);
+    var geo = B.models[type], cw, cd, legacy = false;
+    if (type === 'ceiling'){
+      if (data && data.cy !== undefined && data.cy !== null){ y = data.cy; cw = data.cw || 3.1; cd = data.cd || 3.1; geo = B.ceilGeo(cw, cd); }
+      else { legacy = true; geo = B.models.ceilingLegacy; } // a canopy from an Alpha 3.0 save stays as it was
+    }
+    var mesh = new T.Mesh(geo, LZ.world.mats[def.mat]);
     mesh.position.set(x, y, z); mesh.rotation.y = rot; LZ.world.scene.add(mesh);
     var s = { type: type, x: x, y: y, z: z, rot: rot, mesh: mesh };
+    if (type === 'ceiling'){ s.legacy = legacy; s.w = cw || 3.1; s.d = cd || 3.1; }
     s.cols = B.colliders(s);
     if (type === 'campfire'){
       s.fuel = data && data.fuel !== undefined ? data.fuel : 240;
@@ -206,7 +305,8 @@
     var i = B.list.indexOf(s); if (i >= 0) B.list.splice(i, 1);
   };
   B.serialize = function(){
-    return B.list.map(function(s){ return { type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.type === 'door' ? Math.abs(s.ang || 0) > 0.05 : s.open, latch: s.latch, latched: s.latched, latchSide: s.type === 'door' && s.latch ? s.latchSide : undefined, y: (s.type === 'torch_ground' || s.type === 'torch_wall') ? +s.y.toFixed(3) : undefined }; });
+    return B.list.map(function(s){ return { type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.type === 'door' ? Math.abs(s.ang || 0) > 0.05 : s.open, latch: s.latch, latched: s.latched, latchSide: s.type === 'door' && s.latch ? s.latchSide : undefined, y: (s.type === 'torch_ground' || s.type === 'torch_wall') ? +s.y.toFixed(3) : undefined,
+      cy: s.type === 'ceiling' && !s.legacy ? +s.y.toFixed(3) : undefined, cw: s.type === 'ceiling' && !s.legacy ? +s.w.toFixed(2) : undefined, cd: s.type === 'ceiling' && !s.legacy ? +s.d.toFixed(2) : undefined }; });
   };
   B.load = function(arr){
     while (B.list.length) B.remove(B.list[0]);
@@ -285,6 +385,8 @@
         s.cols = B.colliders(s);
       }
       if (na !== a){
+        if (Math.abs(a) < 0.02 && Math.abs(na) >= 0.02 && !s.sndOpen){ s.sndOpen = true; LZ.audio.sfx('door_open', s.x, s.y + 1.2, s.z); }
+        if (na === 0 && s.sndOpen){ s.sndOpen = false; LZ.audio.sfx('door_close', s.x, s.y + 1.2, s.z); }
         s.ang = na; s.open = Math.abs(na) > 0.05; s.pivot.rotation.y = s.rot + na;
         s.cols.forEach(function(cc){ LZ.Col.remove(cc); }); s.cols = B.colliders(s);
       }
@@ -422,6 +524,16 @@
       B.ghostMat.color.setHex(ts.ok ? 0x40ff60 : 0xff4030);
       return;
     }
+    if (B.placing.type === 'ceiling'){
+      var cs = B.ceilSpot(cam);
+      var key = (cs.w || 3.1).toFixed(2) + 'x' + (cs.d || 3.1).toFixed(2);
+      if (B.ghost.userData.key !== key){ B.ghost.geometry = B.ceilGeo(cs.w || 3.1, cs.d || 3.1); B.ghost.userData.key = key; }
+      B.ghost.position.set(cs.x, cs.y, cs.z); B.ghost.rotation.y = cs.rot || 0; B.ghost.visible = cs.x !== undefined;
+      B.valid = !!cs.ok; B.gx = cs.x; B.gz = cs.z; B.gy = cs.y; B.grot = cs.rot; B.why = cs.why; B.gw = cs.w; B.gd = cs.d;
+      if (cs.ok && Math.hypot(cs.x - LZ.game.player.pos.x, cs.z - LZ.game.player.pos.z) > 9){ B.valid = false; B.why = 'Слишком далеко'; }
+      B.ghostMat.color.setHex(B.valid ? 0x40ff60 : 0xff4030);
+      return;
+    }
     B.gy = null; B.why = null; var frameHit = null;
     var g = LZ.world.g, p = LZ.game.player; cam.getWorldDirection(_dir);
     var hit = null;
@@ -457,6 +569,25 @@
         }
       });
     }
+    // corner: aiming across the end of a built wall turns the new wall by 90 degrees and joins it at that end,
+    // so rooms close neatly (and a ceiling then fits them exactly)
+    var corner = false;
+    if (snap === 'wall'){
+      var want = p.yaw + B.rot, bestC = 2.0;
+      B.list.forEach(function(s){
+        if (!wallLike(s.type)) return;
+        if (parallel(want, s.rot, Math.PI / 4)) return;
+        [1, -1].forEach(function(sd){
+          var ex = s.x + Math.cos(s.rot) * 1.55 * sd, ez = s.z - Math.sin(s.rot) * 1.55 * sd, dd = Math.hypot(ex - hit[0], ez - hit[1]);
+          if (dd >= bestC) return;
+          var nr = s.rot + Math.PI / 2, ux = Math.cos(nr), uz = -Math.sin(nr), k = ((hit[0] - ex) * ux + (hit[1] - ez) * uz) >= 0 ? 1 : -1;
+          var cx = ex + ux * 1.55 * k, cz = ez + uz * 1.55 * k;
+          var taken = B.list.some(function(o){ return wallLike(o.type) && Math.hypot(o.x - cx, o.z - cz) < 0.5; });
+          if (taken) return;
+          bestC = dd; gx = cx; gz = cz; gy = g.h(cx, cz); rot = nr; corner = true;
+        });
+      });
+    }
     if (snap === 'floor'){
       B.list.forEach(function(s){
         if (s.type !== 'floor' && s.type !== 'ceiling') return;
@@ -477,9 +608,10 @@
     }
     if (ok && (snap === 'wall' || B.placing.type === 'wall' || B.placing.type === 'doorframe' || B.placing.type === 'window')){
       var c = Math.cos(rot), sn = Math.sin(rot);
-      for (var k = -1; k <= 1; k++){ var tp2 = { x: gx + c * k * 1.15, z: gz - sn * k * 1.15 }; if (LZ.Col.resolve(tp2, 0.2, gy, 1.5)) ok = false; }
+      var reachK = corner ? 0.95 : 1.15;
+      for (var k = -1; k <= 1; k++){ var tp2 = { x: gx + c * k * reachK, z: gz - sn * k * reachK }; if (LZ.Col.resolve(tp2, 0.2, gy, 1.5)) ok = false; }
     }
-    if (gx * gx + gz * gz > 560 * 560) ok = false;
+    var lim = (g.LIMIT || 575) - 15; if (gx * gx + gz * gz > lim * lim) ok = false;
     // a door goes only into a free doorway and takes its exact position and hinge line
     if (B.placing.type === 'door'){
       ok = !!frameHit && !B.doorIn(frameHit);
@@ -494,7 +626,8 @@
     var inv = LZ.game.inv, slot = inv.slots[B.placing.slot];
     if (!slot || slot.id !== B.placing.kit){ if (!inv.remove(B.placing.kit, 1)){ B.cancel(); return false; } }
     else { slot.n--; if (slot.n <= 0) inv.slots[B.placing.slot] = null; }
-    var s = B.create(B.placing.type, B.gx, B.gz, B.grot, B.gy !== null && B.gy !== undefined ? { y: B.gy } : undefined);
+    var s = B.placing.type === 'ceiling' ? B.create('ceiling', B.gx, B.gz, B.grot, { cy: B.gy, cw: B.gw, cd: B.gd })
+      : B.create(B.placing.type, B.gx, B.gz, B.grot, B.gy !== null && B.gy !== undefined ? { y: B.gy } : undefined);
     LZ.audio.sfx('build', s.x, s.y, s.z);
     LZ.ui.notify(B.placing.kit, 'Построено: ' + B.DEFS[s.type].n);
     if (inv.count(B.placing.kit) === 0) B.cancel();

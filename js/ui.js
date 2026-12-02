@@ -244,11 +244,19 @@
       else { h += '<p>Пустой дверной проём. В него можно установить деревянную дверь.</p>'; btn.push(['insert_door', 'Установить дверь (' + LZ.game.inv.count('kit_door') + ' в наличии)']); }
     }
     if (s.type === 'window'){ h += '<p>Оконный проём: через него видно, но пройти нельзя.</p>'; }
+    if (s.type === 'ceiling'){ h += s.legacy ? '<p>Навес старого образца. Разберите его и поставьте потолок сверху на стены комнаты.</p>' : '<p>Потолочная секция ' + s.w.toFixed(1) + ' × ' + s.d.toFixed(1) + ' м лежит на стенах. Соседние секции ставятся вплотную к ней.</p>'; }
     btn.push(['take', 'Разобрать']);
     h += '<div class="btns">' + btn.map(function(b){ return '<button data-s="' + b[0] + '"' + (b[0] === 'take' ? ' class="danger"' : '') + '>' + b[1] + '</button>'; }).join('') + '<button data-x="1">Закрыть</button></div>';
     var box = $('structBox'); box.innerHTML = h;
     box.querySelector('[data-x]').addEventListener('click', function(){ UI.closeAll(); });
     box.querySelectorAll('[data-s]').forEach(function(b){ b.addEventListener('click', function(){ LZ.audio.sfx('click'); LZ.game.structAction(UI.structRef, b.dataset.s); }); });
+  };
+  // notes found in the world (text only, no struct)
+  UI.openNote = function(title, html){
+    UI.closeAll(true); UI.open = 'struct'; UI.structRef = null; LZ.input.unlock();
+    var box = $('structBox'); box.innerHTML = '<h2>' + title + '</h2><div class="notetext">' + html + '</div><div class="btns"><button data-x="1">Закрыть</button></div>';
+    box.querySelector('[data-x]').addEventListener('click', function(){ UI.closeAll(); });
+    UI.show('structPanel', true);
   };
   // ---------- map ----------
   UI.drawMapBase = function(){
@@ -274,6 +282,9 @@
     g.houses.forEach(function(h, i){ mark('house' + i, h.x, h.z, 'Будинок', '#a86'); });
     g.caves.forEach(function(c, i){ mark('cave' + i, c.x, c.z, 'Печера', '#888'); });
     g.lakes.forEach(function(l, i){ mark('lake' + i, l.x, l.z, 'Озеро', '#4ac'); });
+    (g.pois || []).forEach(function(q, i){ if (!q.hidden) mark('poi' + i, q.x, q.z, LZ.POI[q.type] ? LZ.POI[q.type].map : q.n, '#b8a070'); });
+    (g.zones || []).forEach(function(zn, i){ mark('zone' + i, zn.x, zn.z, zn.type === 'wolf' ? 'Логово волков' : (zn.type === 'deer' ? 'Олени' : 'Кролики'), zn.type === 'wolf' ? '#c44' : '#8b6'); });
+    g.crates.forEach(function(c){ if (c.kind === 'stash' && !LZ.game.looted[c.id]) mark('stash' + c.id, c.x, c.z, 'Тайник', '#dc4'); });
     LZ.Build.list.forEach(function(s){ var p = P(s.x, s.z); ctx.fillStyle = s.type === 'campfire' ? '#f80' : '#dc8'; ctx.fillRect(p[0] - 2, p[1] - 2, 4, 4); });
     var sp = LZ.game.spawn; if (sp.bed){ var bp = P(sp.x, sp.z); ctx.fillStyle = '#6f6'; ctx.fillText('⌂', bp[0], bp[1] + 4); }
     var pl = LZ.game.player, pp = P(pl.pos.x, pl.pos.z);

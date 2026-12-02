@@ -2,13 +2,19 @@
 'use strict';
 (function(){
   var U = LZ;
-  var SIZE = 1200, HALF = 600, R = 500, N = 193; // heightmap resolution
-  var CELL = SIZE / (N - 1);
-  var CH = 100, NCH = SIZE / CH; // chunk size for culling
+  // world versions: 1 = Alpha 3.0 island (kept bit-for-bit for old saves), 2 = Alpha 3.1 larger island
+  // the heightmap cell stays 6.25 m in both, so terrain detail and cost per square metre are the same
+  var CFG = { 1: { SIZE: 1200, R: 500, N: 193, houses: 6, lakes: 4, caves: 4, stash: 6 }, 2: { SIZE: 1600, R: 660, N: 257, houses: 9, lakes: 6, caves: 5, stash: 9 } };
+  LZ.WORLD_VERSION = 2;
+  var SIZE, HALF, R, N, CELL, CH = 100, NCH;
 
-  function Gen(seed){
+  function Gen(seed, ver){
+    ver = CFG[ver] ? ver : LZ.WORLD_VERSION; var cf = CFG[ver];
+    SIZE = cf.SIZE; HALF = SIZE / 2; R = cf.R; N = cf.N; CELL = SIZE / (N - 1); NCH = SIZE / CH;
+    this.v = ver; this.k = R / 500; this.cfg = cf;
     this.seed = seed;
     this.N = N; this.SIZE = SIZE; this.HALF = HALF; this.R = R; this.CELL = CELL; this.CH = CH; this.NCH = NCH;
+    this.LIMIT = 575 * this.k; // walkable radius (the open ocean begins beyond it)
     this.rng = U.rng(seed);
     this.roads = []; this.lakes = []; this.houses = []; this.caves = []; this.cars = []; this.crates = [];
     this.river = null; this.camp = null;
@@ -16,11 +22,16 @@
     this.plan();
     this.buildHeightmap();
     this.placeObjects();
+    // Alpha 3.1 additions: they use their own random streams and only append to res/crates,
+    // so the ids of everything above stay exactly as in older saves
+    this.pois = []; this.zones = []; this.tracks = []; this.deco2 = []; this.shelters = [];
+    this.avoid = LZ.genAvoid || []; // player structures of an older save: new places are kept away from them
+    if (LZ.genExtras) LZ.genExtras(this);
   }
   var P = Gen.prototype;
 
   P.mountainMask = function(x, z){
-    var v = U.fbm(x * 0.0022 + 3.1, z * 0.0022 + 7.7, 3, this.seed + 5) + (-z / 600) * 0.16;
+    var v = U.fbm(x * 0.0022 + 3.1, z * 0.0022 + 7.7, 3, this.seed + 5) + (-z / (600 * this.k)) * 0.16;
     return U.smooth(0.6, 0.78, v);
   };
   P.coast = function(x, z){
@@ -64,11 +75,11 @@
     var self = this, rng = this.rng;
     // river: from the mountains to the sea
     var src = this.pick(400, function(a, r){
-      var rr = 120 + r * 220, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+      var rr = (120 + r * 220) * self.k, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       return (self.mountainMask(x, z) > 0.55 && self.baseH(x, z) > 40) ? [x, z] : null;
     }) || [0, -200];
     var dirA = Math.PI / 2 + (rng() < 0.5 ? -1 : 1) * (0.45 + rng() * 0.35);
-    var end = [Math.cos(dirA) * (R + 60), Math.sin(dirA) * (R + 60)];
+    var end = [Math.cos(dirA) * (this.R + 60), Math.sin(dirA) * (this.R + 60)];
     var pts = [], n = 70, ph = rng() * 6.28;
     var px = -(end[1] - src[1]), pz = end[0] - src[0], pl = Math.sqrt(px * px + pz * pz); px /= pl; pz /= pl;
     for (var i = 0; i <= n; i++){
@@ -84,16 +95,16 @@
 
     // military camp
     this.camp = this.pick(600, function(a, r){
-      var rr = 120 + r * 200, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+      var rr = (120 + r * 200) * self.k, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       var h = self.baseH(x, z);
       if (h < 6 || h > 26 || self.mountainMask(x, z) > 0.05 || self.slopeBase(x, z) > 0.25) return null;
       if (self.distToRiver(x, z) < 70) return null;
       return { x: x, z: z, r: 34, h: h, rot: rng() * Math.PI * 2 };
     }) || { x: 150, z: 100, r: 34, h: 10, rot: 0 };
     // houses
-    for (var hn = 0; hn < 6; hn++){
+    for (var hn = 0; hn < this.cfg.houses; hn++){
       var hs = this.pick(500, function(a, r){
-        var rr = 70 + r * 330, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        var rr = (70 + r * 330) * self.k, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
         var h = self.baseH(x, z);
         if (h < 4 || h > 32 || self.mountainMask(x, z) > 0.15 || self.slopeBase(x, z) > 0.3) return null;
         if (self.distToRiver(x, z) < 25) return null;
@@ -104,8 +115,8 @@
       if (hs) this.houses.push(hs);
     }
     // spawn on the southern beach
-    var sx = 0, sz = R + 40;
-    for (var s = R + 60; s > 0; s -= 2){ if (this.baseH(0, s) > 1.4){ sz = s - 8; break; } }
+    var sx = 0, sz = this.R + 40;
+    for (var s = this.R + 60; s > 0; s -= 2){ if (this.baseH(0, s) > 1.4){ sz = s - 8; break; } }
     this.spawn = { x: sx, z: sz, yaw: 0 };
     // roads: camp -> each house, camp -> spawn beach
     // doors face the camp; roads end in front of the door
@@ -127,9 +138,9 @@
       this.roads.push({ pts: rp, h: rh, kind: targets[ti][2], bb: [minx - 12, maxx + 12, minz - 12, maxz + 12] });
     }
     // lakes
-    for (var ln = 0; ln < 4; ln++){
+    for (var ln = 0; ln < this.cfg.lakes; ln++){
       var lk = this.pick(500, function(a, r){
-        var rr = 60 + r * 330, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        var rr = (60 + r * 330) * self.k, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
         var h = self.baseH(x, z);
         if (h < 5 || h > 36 || self.mountainMask(x, z) > 0.2) return null;
         if (Math.hypot(x - self.camp.x, z - self.camp.z) < 90) return null;
@@ -143,9 +154,9 @@
       if (lk) this.lakes.push(lk);
     }
     // caves at the foot of the mountains
-    for (var cn = 0; cn < 4; cn++){
+    for (var cn = 0; cn < this.cfg.caves; cn++){
       var cv = this.pick(1500, function(a, r){
-        var rr = 80 + r * 400, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        var rr = (80 + r * 400) * self.k, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
         var m = self.mountainMask(x, z), h = self.baseH(x, z);
         if (m < 0.12 || m > 0.8 || h < 8 || h > 60) return null;
         if (Math.hypot(x - self.camp.x, z - self.camp.z) < 80) return null;
@@ -268,7 +279,7 @@
   var _wo = { level: -999, fresh: false };
   P.water = function(x, z){
     _wo.level = 0; _wo.fresh = false;
-    if (x * x + z * z < 380 * 380 && this.h(x, z) > 1) _wo.level = -999;
+    var lr = 380 * this.k; if (x * x + z * z < lr * lr && this.h(x, z) > 1) _wo.level = -999;
     for (var i = 0; i < this.lakes.length; i++){
       var lk = this.lakes[i]; if (Math.hypot(x - lk.x, z - lk.z) < lk.r * 1.05){ _wo.level = lk.level; _wo.fresh = true; return _wo; }
     }
@@ -324,6 +335,7 @@
         if (near) continue;
         var sl = this.slope(x, z), b = this.biome(x, z, h), dens = this.forestDensity(x, z);
         var rot = r2 * 6.283, sc = 0.75 + r3 * 0.6;
+        if (this.v >= 2){ this.placeCell2(add, deco, x, z, h, sl, b, dens, r1, r2, r3); continue; }
         if (b === 'beach'){
           if (r1 < 0.025) add('rock', x, z, 0.8 + r3 * 0.5, rot);
           else if (r1 < 0.05) add('sticks', x, z, 1, rot);
@@ -390,8 +402,8 @@
       this.crates.push({ x: cv2.x + cv2.dx * (cv2.len - 2.5), z: cv2.z + cv2.dz * (cv2.len - 2.5), kind: 'cave' });
     }
     var stash = 0;
-    for (var tries = 0; tries < 400 && stash < 6; tries++){
-      var sa2 = lrng() * 6.28, sr = 80 + lrng() * 360, sx = Math.cos(sa2) * sr, sz = Math.sin(sa2) * sr;
+    for (var tries = 0; tries < 400 && stash < this.cfg.stash; tries++){
+      var sa2 = lrng() * 6.28, sr = (80 + lrng() * 360) * this.k, sx = Math.cos(sa2) * sr, sz = Math.sin(sa2) * sr;
       var sh = this.h(sx, sz);
       if (sh < 4 || this.biome(sx, sz, sh) === 'mountain' || this.slope(sx, sz) > 0.5) continue;
       if (this.water(sx, sz).level > sh - 0.5) continue;
@@ -399,6 +411,48 @@
     }
     this.crates.forEach(function(c, idx){ c.id = idx; c.y = self.h(c.x, c.z); var rr = lrng() * 6.28; c.rot = c.rot0 !== undefined ? c.rot0 : rr; });
     this.cars.forEach(function(c, idx){ c.id = idx; });
+  };
+
+  // Alpha 3.1 (world v2): several forest types, birch groves, dark spruce woods, beaches with driftwood,
+  // varied tree heights and rock shapes. Same object kinds and densities as before, plus birch/spruce/driftwood.
+  P.forestType = function(x, z){ return U.fbm(x * 0.0045 + 77, z * 0.0045 - 31, 3, this.seed + 21); };
+  P.placeCell2 = function(add, deco, x, z, h, sl, b, dens, r1, r2, r3){
+    var rot = r2 * 6.283, sc = 0.75 + r3 * 0.6, ft = this.forestType(x, z), hv = 0.85 + ((r3 * 7.13) % 1) * 0.4;
+    var tree = function(type, s){ return add(type, x, z, s, rot, { hp: type === 'deadtree' ? 3 : 5, sy: hv }); };
+    if (b === 'beach'){
+      if (r1 < 0.025) add('rock', x, z, 0.8 + r3 * 0.5, rot);
+      else if (r1 < 0.045) add('driftwood', x, z, 0.8 + r3 * 0.5, rot);
+      else if (r1 < 0.06) add('sticks', x, z, 1, rot);
+      else if (r1 < 0.072) add('boulder', x, z, 0.6 + r3, rot, { sy: 0.6 + r2 * 0.6 });
+      else if (r1 < 0.09) add('fiber', x, z, sc, rot);
+      return;
+    }
+    if (b === 'mountain'){
+      if (sl > 1.4){ if (r1 < 0.05) add('boulder', x, z, 0.8 + r3 * 1.4, rot, { sy: 0.7 + r2 * 0.7 }); return; }
+      if (r1 < 0.07) add('boulder', x, z, 0.7 + r3 * 1.6, rot, { sy: 0.6 + r2 * 0.8 });
+      else if (r1 < 0.14) add('rock', x, z, 0.8 + r3 * 0.5, rot);
+      else if (r1 < 0.20 && h < 70) tree(r2 < 0.5 ? 'spruce' : 'pine', sc * 0.9);
+      else if (r1 < 0.23) tree('deadtree', sc);
+      else if (r1 < 0.245) add('scrap', x, z, 1, rot);
+      return;
+    }
+    if (sl > 1.1){ if (r1 < 0.05) add('boulder', x, z, 0.8 + r3, rot, { sy: 0.7 + r2 * 0.6 }); return; }
+    var dense = dens > 0.45, main, other;
+    if (b === 'conifer'){ main = ft > 0.55 ? 'spruce' : 'pine'; other = ft > 0.55 ? 'pine' : (r2 < 0.5 ? 'birch' : 'spruce'); }
+    else { main = ft < 0.42 ? 'birch' : 'oak'; other = ft < 0.42 ? 'pine' : (r2 < 0.6 ? 'birch' : 'pine'); }
+    var pt = dense ? 0.55 : 0.07;
+    if (r1 < pt) tree(r3 < 0.12 ? other : main, sc);
+    else if (r1 < pt + 0.07) add('bush', x, z, sc, rot);
+    else if (r1 < pt + 0.10) add('berry', x, z, sc, rot);
+    else if (r1 < pt + (dense ? 0.14 : 0.11)) add('mushroom', x, z, 0.8 + r3 * 0.5, rot);
+    else if (r1 < pt + (dense ? 0.18 : 0.19)) add('fiber', x, z, sc, rot);
+    else if (r1 < pt + 0.23) add('sticks', x, z, 1, rot);
+    else if (r1 < pt + (dense ? 0.26 : 0.27)) add('rock', x, z, 0.8 + r3 * 0.5, rot);
+    else if (r1 < pt + (dense ? 0.275 : 0.29)) add('boulder', x, z, 0.6 + r3, rot, { sy: 0.65 + r2 * 0.7 });
+    else if (r1 < pt + 0.30 && !dense) tree('deadtree', sc);
+    if (!dense && r2 < 0.72 && b !== 'conifer') deco.push([x + (r3 - 0.5) * 3, z + (r2 - 0.5) * 3, r3]);
+    else if (r2 < 0.22) deco.push([x + 1.5, z - 1, r3]);
+    if (r3 < 0.04 && !dense) deco.push([x - 2.2, z + 1.4, r2]);
   };
 
   LZ.WorldGen = Gen;

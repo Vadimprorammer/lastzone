@@ -291,3 +291,7 @@ body.touch.portrait.playing #rotateGate { display: flex; }
 /* avoid double-handling when gate is up */
 body.touch.portrait.playing #touchUI,
 body.touch.portrait.playing #hotbar { pointer-events: none !important; }
+
+/* Alpha 3.1: notes found in the world */
+.notetext{ font-style: italic; line-height: 1.5; margin: 8px 0 12px; white-space: normal; }
+.notetext .muted{ font-style: normal; margin-top: 10px; }

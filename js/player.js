@@ -17,9 +17,13 @@
     var g = LZ.world.g;
     if (this.inHouse) return 'wood';
     var w = g.water(x, z); if (w.level > h + 0.05) return 'water';
-    if (g.roadInfo(x, z, { d: 0, h: 0, kind: null }).d < 4.5) return 'stone';
+    if (this.underRoof) return 'wood';
+    var ri = g.roadInfo(x, z, { d: 0, h: 0, kind: null });
+    if (ri.d < 4.5) return ri.kind === 'asphalt' ? 'stone' : 'dirt';
     var b = g.biome(x, z, h);
     if (b === 'beach') return 'sand'; if (b === 'mountain' || g.inCave(x, z)) return 'stone';
+    if (Math.hypot(x - g.camp.x, z - g.camp.z) < g.camp.r) return 'dirt';
+    if (g.forestDensity(x, z) > 0.5) return 'dirt'; // forest floor: needles and bare earth
     return 'grass';
   };
   var _f = new T.Vector3(), _r = new T.Vector3(), _np = { x: 0, z: 0 };
@@ -62,11 +66,12 @@
     }
     _np.x = nx; _np.z = nz;
     LZ.Col.resolve(_np, 0.35, this.pos.y, this.crouch ? 1.1 : 1.75);
-    var r = Math.hypot(_np.x, _np.z), lim = 575;
+    var r = Math.hypot(_np.x, _np.z), lim = g.LIMIT || 575;
     if (r > lim){ _np.x *= lim / r; _np.z *= lim / r; if (!this.edgeWarn){ this.edgeWarn = true; LZ.ui.notify(null, 'Дальше только открытый океан...', 'warn'); } } else if (r < lim - 20) this.edgeWarn = false;
     this.pos.x = _np.x; this.pos.z = _np.z;
     this.pos.y += this.vel.y * dt;
     var gh = g.h(this.pos.x, this.pos.z);
+    var fh = LZ.floorAt ? LZ.floorAt(this.pos.x, this.pos.z, this.pos.y) : null; if (fh !== null && fh > gh) gh = fh; // floors of cabins and other buildings
     if (!this.swim){
       if (this.pos.y <= gh || (this.onGround && this.vel.y <= 0 && this.pos.y - gh < 0.45)){
         if (!this.onGround && this.vel.y < -12){ var dmg = (-this.vel.y - 12) * 5; this.damage(dmg, 'Падение'); }
@@ -96,6 +101,9 @@
     this.inCave = !!g.inCave(this.pos.x, this.pos.z);
     this.inHouse = false;
     for (var i = 0; i < g.houses.length; i++){ var hs2 = g.houses[i]; if (Math.hypot(this.pos.x - hs2.x, this.pos.z - hs2.z) < 2.8) this.inHouse = true; }
+    var shl = g.shelters || [];
+    for (i = 0; i < shl.length; i++){ var sh = shl[i]; if (Math.abs(this.pos.x - sh.x) < 6 && Math.abs(this.pos.z - sh.z) < 6 && Math.hypot(this.pos.x - sh.x, this.pos.z - sh.z) < sh.r && Math.abs(this.pos.y - sh.y) < 2) this.inHouse = true; }
+    this.underRoof = !!(LZ.Build.roofAt && LZ.Build.roofAt(this.pos.x, this.pos.z, this.pos.y));
   };
   P.prototype.damage = function(v, why){
     if (this.dead || v <= 0) return;
