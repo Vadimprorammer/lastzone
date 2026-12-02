@@ -182,6 +182,7 @@
     var list = $('buildList'), inv = LZ.game.inv, st = LZ.game.stations(), h = '';
     Object.keys(LZ.Build.DEFS).forEach(function(type){
       var d = LZ.Build.DEFS[type], kit = d.kit, have = inv.count(kit), rec = LZ.RECIPES.filter(function(r){ return r.out === kit; })[0];
+      if ((type === 'doorframe' || type === 'window') && !have) return; // openings are made in a built wall (wall menu)
       var can = rec && inv.has(rec.req) && (!rec.st || st[rec.st]);
       var req = rec ? Object.keys(rec.req).map(function(k){ var hv = inv.count(k); return '<span class="req ' + (hv >= rec.req[k] ? 'ok' : 'no') + '"><img src="' + LZ.icon(k) + '">' + hv + '/' + rec.req[k] + '</span>'; }).join('') : '';
       h += '<div class="recipe' + (have || can ? '' : ' off') + '"><img class="ri" src="' + LZ.icon(kit) + '"><div class="rb"><b>' + d.n + '</b> <span class="muted">в наличии: ' + have + '</span><div class="muted">' + I[kit].d + '</div><div class="rq">' + req + '</div>' + (rec && rec.st ? '<div class="stn ' + (st[rec.st] ? 'ok' : 'no') + '">🔨 Верстак</div>' : '') + '</div>' +
@@ -233,11 +234,16 @@
       h += '<p>Дверь' + (s.latch ? (s.latched ? ' (засов закрыт)' : ' (засов открыт)') : '') + '.</p>';
       if (!s.latch && LZ.game.inv.count('stick')) btn.push(['install_latch', 'Установить засов (палка)']);
       if (s.latch) btn.push(['toggle_latch', s.latched ? 'Открыть засов' : 'Закрыть засов']);
-      if (!s.latched) btn.push(['toggle_door', s.open ? 'Закрыть дверь' : 'Открыть дверь']);
+      if (!s.latched) h += '<p class="muted">Чтобы открыть дверь, просто идите на неё - она откроется от толчка и закроется сама.</p>';
     }
     if (s.type === 'workbench'){ h += '<p>Верстак открывает сложные рецепты: стены, палатку, сундук, металлические инструменты.</p>'; btn.push(['bench', 'Відкрити крафт']); }
     if (s.type === 'storage'){ btn.push(['open', 'Відкрити скриню']); }
-    if (s.type === 'wall'){ h += '<p>Секция частокола.</p>'; }
+    if (s.type === 'wall'){ h += '<p>Секция частокола. В ней можно сделать проём:</p>'; btn.push(['make_doorway', 'Создать дверной проём']); btn.push(['make_window', 'Создать оконный проём']); }
+    if (s.type === 'doorframe'){
+      if (LZ.Build.doorIn(s)) h += '<p>Дверной проём с дверью.</p>';
+      else { h += '<p>Пустой дверной проём. В него можно установить деревянную дверь.</p>'; btn.push(['insert_door', 'Установить дверь (' + LZ.game.inv.count('kit_door') + ' в наличии)']); }
+    }
+    if (s.type === 'window'){ h += '<p>Оконный проём: через него видно, но пройти нельзя.</p>'; }
     btn.push(['take', 'Разобрать']);
     h += '<div class="btns">' + btn.map(function(b){ return '<button data-s="' + b[0] + '"' + (b[0] === 'take' ? ' class="danger"' : '') + '>' + b[1] + '</button>'; }).join('') + '<button data-x="1">Закрыть</button></div>';
     var box = $('structBox'); box.innerHTML = h;

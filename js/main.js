@@ -227,6 +227,8 @@
     if (LZ.world){ LZ.world.tchunks = []; LZ.world.vchunks = []; LZ.world.statics = []; }
     game.gen = new LZ.WorldGen(SEED);
     LZ.world.build(game.gen, scene);
+    // the map image is built from the world that was just generated (new seed or the saved seed)
+    if (LZ.ui && LZ.ui.drawMapBase) LZ.ui.drawMapBase();
     if (LZ.Animals.clear) LZ.Animals.clear();
     if (LZ.Animals.initBirds) LZ.Animals.initBirds();
     return game.gen;
@@ -455,11 +457,11 @@
     _sun.set(Math.cos(a) * 0.9, e, 0.35).normalize();
     var dayF = U.smooth(-0.12, 0.25, e), dusk = Math.max(0, 1 - Math.abs(e) / 0.32) * (e > -0.25 ? 1 : 0);
     game.dayF = dayF; game.night = dayF < 0.35;
-    // weather cycle
-    game.weatherT = (game.weatherT || 0) + 0.02;
-    if (!game._wNext) game._wNext = 2 + Math.random() * 5;
+    // weather cycle: timed in real seconds (was per rendered frame, so weather and fog flipped every few seconds)
+    game.weatherT = (game.weatherT || 0) + (dt || 0);
+    if (!game._wNext) game._wNext = 180 + Math.random() * 240;
     if (game.weatherT > game._wNext){
-      game.weatherT = 0; game._wNext = 3 + Math.random() * 8;
+      game.weatherT = 0; game._wNext = 180 + Math.random() * 300;
       var roll = Math.random();
       game.weather = roll < 0.55 ? 'clear' : (roll < 0.75 ? 'fog' : (roll < 0.9 ? 'rain' : 'storm'));
     }
@@ -475,14 +477,20 @@
     if (e > -0.05){ U2.uSunDir.value.copy(_sun); U2.uSunCol.value.setRGB(0.88, 0.80, 0.64).multiplyScalar(dayF).lerp(_c1.setRGB(0.72, 0.42, 0.22), dusk * 0.55); }
     else { U2.uSunDir.value.copy(_sun).multiplyScalar(-1); U2.uSunCol.value.setRGB(0.12, 0.14, 0.20).multiplyScalar(br); }
     var fogC = U2.uFogCol.value; fogC.copy(_c2);
-    var view = game.q.view, near = view * 0.22, far = view;
-    if (!game.night) far = view; else far = view * 0.75;
+    var view = game.q.view, near = view * 0.22, far = view * U.lerp(0.75, 1, U.smooth(0.2, 0.5, dayF)); // no jump at dusk/dawn
     if (p.inCave){ amb.multiplyScalar(0.35); U2.uGndAmb.value.multiplyScalar(0.35); U2.uSunCol.value.multiplyScalar(0.1); fogC.setRGB(0.02, 0.02, 0.02); near = 2; far = 28; }
     if (p.swim && p.pos.y + p.eye < game.gen.water(p.pos.x, p.pos.z).level){ fogC.setRGB(0.1, 0.25, 0.3); near = 0; far = 14; }
-    if (game.weather === 'fog'){ far *= 0.55; near *= 0.7; fogC.lerp(_c1.setRGB(0.55, 0.58, 0.6), 0.35); }
-    else if (game.weather === 'rain'){ far *= 0.78; }
-    else if (game.weather === 'storm'){ far *= 0.5; near *= 0.6; fogC.lerp(_c1.setRGB(0.25, 0.28, 0.32), 0.4); }
-    U2.uFogNear.value = near; U2.uFogFar.value = far;
+    // weather fog blends smoothly to its target (about 10 s), instead of switching in one frame
+    var WF = { clear: [1, 1, 0, 0], fog: [0.55, 0.7, 0.35, 1], rain: [0.78, 1, 0, 0], storm: [0.5, 0.6, 0.4, 2] }[game.weather || 'clear'] || [1, 1, 0, 0];
+    var wf = game._wfog || (game._wfog = { far: WF[0], near: WF[1], fogK: WF[2], stormK: WF[3] === 2 ? WF[2] : 0, fogColK: WF[3] === 1 ? WF[2] : 0 }), wk = Math.min(1, (dt || 0) / 10);
+    wf.far += (WF[0] - wf.far) * wk; wf.near += (WF[1] - wf.near) * wk;
+    wf.fogColK += ((WF[3] === 1 ? WF[2] : 0) - wf.fogColK) * wk; wf.stormK += ((WF[3] === 2 ? WF[2] : 0) - wf.stormK) * wk;
+    if (!p.inCave && !(p.swim && p.pos.y + p.eye < game.gen.water(p.pos.x, p.pos.z).level)){
+      far *= wf.far; near *= wf.near;
+      if (wf.fogColK > 0.001) fogC.lerp(_c1.setRGB(0.55, 0.58, 0.6), wf.fogColK);
+      if (wf.stormK > 0.001) fogC.lerp(_c1.setRGB(0.25, 0.28, 0.32), wf.stormK);
+    }
+    U2.uFogNear.value = near; U2.uFogFar.value = Math.max(far, near + 1);
     renderer.setClearColor(fogC);
     // sun & moon sprites
     var W = LZ.world, cp = cam.position;
@@ -555,7 +563,18 @@
     var g = game.gen;
     g.crates.forEach(function(c){ if (!c.looted && Math.abs(c.x - p.pos.x) < 4 && Math.abs(c.z - p.pos.z) < 4) consider('crate', c, c.x, c.y + 0.5, c.z, 2.4, c.kind === 'stash' ? 'Тайник' : 'Ящик'); });
     g.cars.forEach(function(c){ if (!game.salvaged[c.id] && Math.abs(c.x - p.pos.x) < 6 && Math.abs(c.z - p.pos.z) < 6) consider('car', c, c.x, 0, c.z, 3.6, 'Разбитый автомобиль', c.y + 0.3, c.y + 1.6); });
-    LZ.Build.list.forEach(function(s){ if (Math.abs(s.x - p.pos.x) < 5 && Math.abs(s.z - p.pos.z) < 5) consider('struct', s, s.x, s.y + 0.5, s.z, 3.2, LZ.Build.DEFS[s.type].n); });
+    LZ.Build.list.forEach(function(s){
+      if (Math.abs(s.x - p.pos.x) > 5 || Math.abs(s.z - p.pos.z) > 5) return;
+      if (s.type === 'wall' || s.type === 'window' || s.type === 'doorframe'){
+        // walls are 3 m long: aim at the nearest point of the wall, not only at its centre
+        var wc = Math.cos(s.rot), ws = Math.sin(s.rot), wt = U.clamp((eye.x - s.x) * wc - (eye.z - s.z) * ws, -1.4, 1.4);
+        if (s.type === 'doorframe' && Math.abs(wt) < LZ.Build.DOOR_W / 2 + 0.15) wt = (wt < 0 ? -1 : 1) * (LZ.Build.DOOR_W / 2 + 0.15);
+        consider('struct', s, s.x + wt * wc, 0, s.z - wt * ws, 3.2, LZ.Build.DEFS[s.type].n, s.y + 0.3, s.y + 2.5);
+      } else if (s.type === 'door'){
+        var dc = Math.cos(s.rot + (s.ang || 0)), dsn = Math.sin(s.rot + (s.ang || 0)), hg = LZ.Build.hinge(s), dm = LZ.Build.DOOR_W / 2;
+        consider('struct', s, hg[0] + dm * dc, 0, hg[1] - dm * dsn, 3.2, LZ.Build.DEFS[s.type].n, s.y + 0.4, s.y + 2.0);
+      } else consider('struct', s, s.x, s.y + 0.5, s.z, 3.2, LZ.Build.DEFS[s.type].n);
+    });
     LZ.Animals.list.forEach(function(a){ if (a.dead && Math.abs(a.x - p.pos.x) < 4 && Math.abs(a.z - p.pos.z) < 4) consider('carcass', a, a.x, a.y + 0.3, a.z, 2.6, 'Туша: ' + a.def.name); });
     if (!best){
       // water: march along view ray
@@ -859,32 +878,34 @@
       if (inv.add(kit, 1) > 0){ ui.notify(null, 'Инвентарь полон', 'warn'); return; }
       LZ.Build.remove(s); ui.notify(kit, 'Разобрано: ' + LZ.ITEMS[kit].n); ui.closeAll(); game.dirty = true;
     }
-    if (a === 'toggle_door'){
-      if (s.latched){ ui.notify(null, 'Дверь заперта засовом', 'warn'); return; }
-      s.open = !s.open;
-      s.mesh.rotation.y = s.rot + (s.open ? Math.PI * 0.45 : 0);
-      s.cols.forEach(function(c){ LZ.Col.remove(c); });
-      s.cols = LZ.Build.colliders(s);
-      LZ.audio.sfx('click', s.x, s.y, s.z);
-      ui.notify(null, s.open ? 'Дверь открыта' : 'Дверь закрыта', 'info');
-      game.dirty = true; return;
-    }
     if (a === 'toggle_latch'){
       if (!s.latch){ ui.notify(null, 'На двери нет засова', 'warn'); return; }
+      if (!s.latched && !LZ.Build.doorClosed(s)){ ui.notify(null, 'Сначала дайте двери закрыться', 'warn'); return; }
       s.latched = !s.latched;
-      if (s.latched && s.open){ s.open = false; s.mesh.rotation.y = s.rot; s.cols.forEach(function(c){ LZ.Col.remove(c); }); s.cols = LZ.Build.colliders(s); }
       LZ.audio.sfx('click', s.x, s.y, s.z);
       ui.notify(null, s.latched ? 'Засов закрыт' : 'Засов открыт', 'info');
       game.dirty = true; return;
     }
+    if (a === 'make_doorway' || a === 'make_window'){
+      // the built wall itself turns into a wall with an opening (same place, same direction)
+      var nt = a === 'make_doorway' ? 'doorframe' : 'window', sx = s.x, sz = s.z, sr = s.rot;
+      LZ.Build.remove(s); var ns = LZ.Build.create(nt, sx, sz, sr);
+      LZ.audio.sfx('build', sx, ns.y, sz);
+      ui.notify(null, a === 'make_doorway' ? 'Дверной проём готов. В него можно установить дверь' : 'Оконный проём готов', 'info');
+      ui.openStruct(ns); game.dirty = true; return;
+    }
+    if (a === 'insert_door'){
+      if (LZ.Build.doorIn(s)) return;
+      if (!inv.count('kit_door')){ ui.notify(null, 'Нужна деревянная дверь (крафт у верстака)', 'warn'); return; }
+      inv.remove('kit_door', 1); var nd = LZ.Build.create('door', s.x, s.z, s.rot);
+      LZ.audio.sfx('build', nd.x, nd.y, nd.z); ui.notify('kit_door', 'Дверь установлена в проём');
+      ui.refreshInv(); ui.renderStruct(); game.dirty = true; return;
+    }
     if (a === 'install_latch'){
       if (s.latch){ ui.notify(null, 'Засов уже установлен', 'warn'); return; }
       if (!inv.count('stick')){ ui.notify(null, 'Нужна палка в инвентаре', 'warn'); return; }
-      inv.remove('stick', 1); s.latch = true; s.latched = false;
-      if (!s.latchMesh){
-        var bar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.08), LZ.world.mats.plank);
-        bar.position.set(s.x, s.y + 1.1, s.z); LZ.world.scene.add(bar); s.latchMesh = bar;
-      }
+      inv.remove('stick', 1);
+      LZ.Build.installLatch(s, p.pos.x, p.pos.z); // the bar is mounted on the leaf, on the player's side
       LZ.audio.sfx('build', s.x, s.y, s.z);
       ui.notify('stick', 'Засов установлен из палки');
       ui.refreshInv(); game.dirty = true; return;

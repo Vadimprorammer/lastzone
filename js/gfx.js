@@ -272,8 +272,11 @@
     // gable roof
     var rl = Math.sqrt((D / 2 + 0.4) * (D / 2 + 0.4) + 1.6 * 1.6);
     var ang = Math.atan2(1.6, D / 2 + 0.4);
-    parts.push(G.box(W + 0.6, 0.15, rl, rc, [0, H + 0.8, -(D / 4 + 0.2)], [ang, 0, 0]));
-    parts.push(G.box(W + 0.6, 0.15, rl, rc, [0, H + 0.8, (D / 4 + 0.2)], [-ang, 0, 0]));
+    // roof slopes: the back panel (-Z) rises towards the ridge with -ang, the front panel (+Z) with +ang.
+    // The panel is lifted by half its thickness so its underside rests on the wall tops and gable edges.
+    var lift = 0.075 / Math.cos(ang);
+    parts.push(G.box(W + 0.6, 0.15, rl, rc, [0, H + 0.8 + lift, -(D / 4 + 0.2)], [-ang, 0, 0]));
+    parts.push(G.box(W + 0.6, 0.15, rl, rc, [0, H + 0.8 + lift, (D / 4 + 0.2)], [ang, 0, 0]));
     var tri = new T.BufferGeometry(); // gable triangles
     var v = new Float32Array([-W / 2, H, -D / 2, -W / 2, H, D / 2, -W / 2, H + 1.6, 0, W / 2, H, D / 2, W / 2, H, -D / 2, W / 2, H + 1.6, 0]);
     tri.setAttribute('position', new T.BufferAttribute(v, 3)); tri.setAttribute('uv', new T.BufferAttribute(new Float32Array(12), 2));
@@ -300,22 +303,39 @@
     for (var i = 0; i < 4; i++) parts.push(G.box(3.0, 0.08, 0.08, lc, [0, 1.5 + i * 1.3, 1.3], [0, 0, (i % 2 ? 0.6 : -0.6)]));
     return G.merge(parts, 0.8);
   };
-  // Military tent: open front entrance so the player can walk inside (same world, no loading)
+  // Military tent: field ridge tent with an open front entrance (same world, no loading).
+  // Footprint matches the colliders set in world.js: side walls at x = ±1.15, back wall at z = -1.85, entrance at z = +1.7.
   LZ.buildMilTent = function(){
-    var parts = [], P = G.part, c = 0x4a5a34, dark = 0x3a4a28;
-    // A-frame roof panels (left / right) — leave +Z side open as entrance
-    parts.push(G.box(0.08, 2.2, 3.6, c, [-1.05, 1.35, -0.2], [0, 0, 0.55]));
-    parts.push(G.box(0.08, 2.2, 3.6, c, [1.05, 1.35, -0.2], [0, 0, -0.55]));
-    // ridge pole
-    parts.push(P(new T.CylinderGeometry(0.05, 0.05, 3.8, 5), 0x5a4a30, [0, 2.35, -0.15], [Math.PI / 2, 0, 0]));
-    // back wall (closed)
-    parts.push(G.box(2.0, 1.6, 0.08, dark, [0, 0.9, -1.9]));
-    // side ground flaps
-    parts.push(G.box(0.15, 0.08, 3.4, 0x5a4a28, [-1.15, 0.06, -0.15]));
-    parts.push(G.box(0.15, 0.08, 3.4, 0x5a4a28, [1.15, 0.06, -0.15]));
-    // corner stakes
-    [[-1.2, -1.8], [1.2, -1.8], [-1.2, 1.5], [1.2, 1.5]].forEach(function(p){
-      parts.push(P(new T.CylinderGeometry(0.04, 0.04, 1.1, 5), 0x4a3a22, [p[0], 0.55, p[1]]));
+    var parts = [], P = G.part, c = 0x4a5a34, dark = 0x3e4c2c, pole = 0x5a4a30;
+    var HW = 1.15, Z0 = -1.85, Z1 = 1.7, LEN = Z1 - Z0, ZM = (Z0 + Z1) / 2, WH = 0.7, RH = 2.3;
+    var run = HW, rise = RH - WH, sl = Math.sqrt(run * run + rise * rise), a = Math.atan2(rise, run);
+    // two roof slopes from the low side walls up to the ridge (an A, not a V)
+    parts.push(G.box(sl + 0.12, 0.05, LEN + 0.2, c, [-HW / 2, WH + rise / 2, ZM], [0, 0, a]));
+    parts.push(G.box(sl + 0.12, 0.05, LEN + 0.2, c, [HW / 2, WH + rise / 2, ZM], [0, 0, -a]));
+    // low side walls under the slopes
+    parts.push(G.box(0.04, WH, LEN, dark, [-HW, WH / 2, ZM]));
+    parts.push(G.box(0.04, WH, LEN, dark, [HW, WH / 2, ZM]));
+    // closed back wall: rectangle + gable triangle, both faces
+    var sh = new T.Shape(); sh.moveTo(-HW, 0); sh.lineTo(HW, 0); sh.lineTo(HW, WH); sh.lineTo(0, RH); sh.lineTo(-HW, WH); sh.lineTo(-HW, 0);
+    parts.push(P(new T.ShapeGeometry(sh), dark, [0, 0, Z0 + 0.02], null, null, 0.05));
+    parts.push(P(new T.ShapeGeometry(sh), dark, [0, 0, Z0 - 0.02], [0, Math.PI, 0], null, 0.05));
+    // front: entrance flaps rolled up along both front roof edges
+    parts.push(P(new T.CylinderGeometry(0.07, 0.07, sl, 6), dark, [-HW / 2, WH + rise / 2, Z1 + 0.05], [0, 0, a - Math.PI / 2]));
+    parts.push(P(new T.CylinderGeometry(0.07, 0.07, sl, 6), dark, [HW / 2, WH + rise / 2, Z1 + 0.05], [0, 0, Math.PI / 2 - a]));
+    // frame: ridge pole, front A-poles along the entrance edges, back centre pole
+    parts.push(P(new T.CylinderGeometry(0.04, 0.04, LEN + 0.3, 5), pole, [0, RH - 0.03, ZM], [Math.PI / 2, 0, 0]));
+    parts.push(P(new T.CylinderGeometry(0.035, 0.035, Math.sqrt(HW * HW + RH * RH), 5), pole, [-HW / 2, RH / 2, Z1 - 0.02], [0, 0, -Math.atan2(HW, RH)]));
+    parts.push(P(new T.CylinderGeometry(0.035, 0.035, Math.sqrt(HW * HW + RH * RH), 5), pole, [HW / 2, RH / 2, Z1 - 0.02], [0, 0, Math.atan2(HW, RH)]));
+    parts.push(P(new T.CylinderGeometry(0.04, 0.04, RH, 5), pole, [0, RH / 2, Z0 + 0.06]));
+    // groundsheet inside
+    parts.push(G.box(HW * 2 - 0.1, 0.03, LEN - 0.1, 0x3a3a2a, [0, 0.015, ZM]));
+    // guy ropes from the eaves to stakes in the ground
+    [Z0 + 0.4, ZM, Z1 - 0.4].forEach(function(z){
+      [-1, 1].forEach(function(sd){
+        var x0 = sd * HW, y0 = WH, x1 = sd * (HW + 0.9), dx = x1 - x0, ln = Math.sqrt(dx * dx + y0 * y0);
+        parts.push(G.box(ln, 0.015, 0.015, 0xb0a888, [(x0 + x1) / 2, y0 / 2, z], [0, 0, Math.atan2(-y0, dx)], 0));
+        parts.push(P(new T.CylinderGeometry(0.03, 0.02, 0.3, 4), 0x4a3a22, [x1, 0.1, z]));
+      });
     });
     return G.merge(parts, 0.55);
   };

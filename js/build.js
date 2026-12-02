@@ -3,6 +3,8 @@
 (function(){
   var T = THREE, U = LZ, G = LZ.geo;
   var B = LZ.Build = { list: [], placing: null, rot: 0, ghost: null, valid: false };
+  // door leaf size: matches the doorway cut into a wall (opening between the 2nd and 6th logs)
+  B.DOOR_W = 1.36; B.DOOR_H = 2.15;
   B.DEFS = {
     campfire:  { n: 'Костёр', kit: 'kit_campfire', rad: 0.55, placeR: 0.55, mat: 'nature' },
     shelter:   { n: 'Укрытие', kit: 'kit_shelter', rad: 1.4, placeR: 1.2, mat: 'tree', sleep: 70, warm: 5 },
@@ -61,21 +63,40 @@
     // --- modular building (Alpha 3.0) ---
     M.floor = G.merge([G.box(3.0, 0.12, 3.0, 0x8a6a40, [0, 0.06, 0]), G.box(3.05, 0.04, 3.05, 0x5a4020, [0, 0.01, 0])], 1);
     M.ceiling = G.merge([G.box(3.1, 0.1, 3.1, 0x7a5a34, [0, 2.55, 0]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, -1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [-1.4, 1.25, 1.4]), G.box(0.12, 2.5, 0.12, 0x6a4a28, [1.4, 1.25, 1.4])], 1);
-    // doorframe: wall with center gap
-    var df = [];
-    for (i = 0; i < 2; i++) df.push(P(cyl(0.18, 0.2, 2.6, 6), 0x7a5a34, [-1.2 + i * 2.4, 1.3, 0]));
-    df.push(G.box(2.8, 0.2, 0.2, 0x6a4a28, [0, 2.5, 0]));
-    df.push(G.box(0.9, 0.15, 0.15, 0x5a4020, [-0.7, 0.9, 0.1]));
-    df.push(G.box(0.9, 0.15, 0.15, 0x5a4020, [0.7, 0.9, 0.1]));
+    // doorframe: the palisade wall with its three middle logs cut out (opening 1.4 m wide, 2.15 m high)
+    // and a lintel; short log stubs above the lintel keep the wall line continuous.
+    var DW = B.DOOR_W, DH = B.DOOR_H, df = [];
+    for (i = 0; i < 7; i++){
+      var lx = -1.35 + i * 0.45;
+      if (i < 2 || i > 4) df.push(P(cyl(0.2, 0.22, 2.6, 6), i % 2 ? 0x7a5a34 : 0x8a6a40, [lx, 1.3, 0]));
+      else df.push(P(cyl(0.2, 0.22, 2.6 - DH - 0.2, 6), i % 2 ? 0x7a5a34 : 0x8a6a40, [lx, DH + 0.2 + (2.6 - DH - 0.2) / 2, 0]));
+      df.push(P(new T.ConeGeometry(0.21, 0.4, 6), 0x8a6a40, [lx, 2.8, 0]));
+    }
+    df.push(G.box(DW + 0.5, 0.2, 0.3, 0x5a4020, [0, DH + 0.1, 0])); // lintel
+    df.push(G.box(0.12, DH, 0.12, 0x5a4020, [-DW / 2 - 0.06, DH / 2, 0])); // jambs that close the gap to the logs
+    df.push(G.box(0.12, DH, 0.12, 0x5a4020, [DW / 2 + 0.06, DH / 2, 0]));
+    df.push(G.box(1.55 - DW / 2 - 0.12, 0.15, 0.12, 0x5a4020, [-(DW / 2 + 0.12 + 1.55) / 2, 0.9, 0.22])); // rails stop at the opening
+    df.push(G.box(1.55 - DW / 2 - 0.12, 0.15, 0.12, 0x5a4020, [(DW / 2 + 0.12 + 1.55) / 2, 0.9, 0.22]));
+    df.push(G.box(1.55 - DW / 2 - 0.12, 0.15, 0.12, 0x5a4020, [(DW / 2 + 0.12 + 1.55) / 2, 1.9, 0.22]));
+    df.push(G.box(1.55 - DW / 2 - 0.12, 0.15, 0.12, 0x5a4020, [-(DW / 2 + 0.12 + 1.55) / 2, 1.9, 0.22]));
     M.doorframe = G.merge(df, 1);
-    M.door = G.merge([G.box(1.1, 2.1, 0.1, 0x8a6a40, [0, 1.1, 0]), G.box(0.12, 0.12, 0.12, 0xc0a040, [0.4, 1.05, 0.08]), G.box(1.15, 0.08, 0.12, 0x5a3a20, [0, 0.08, 0]), G.box(1.15, 0.08, 0.12, 0x5a3a20, [0, 2.1, 0])], 1);
-    // window wall
+    // door leaf: hinge edge at local x = -DW/2 (two hinges), handle near the free edge
+    M.door = G.merge([G.box(DW - 0.02, DH - 0.04, 0.1, 0x8a6a40, [0, DH / 2, 0]),
+      G.box(DW - 0.06, 0.12, 0.13, 0x5a3a20, [0, 0.35, 0]), G.box(DW - 0.06, 0.12, 0.13, 0x5a3a20, [0, DH - 0.35, 0]),
+      G.box(0.08, 0.16, 0.14, 0x2a2a28, [-DW / 2 + 0.05, 0.45, 0]), G.box(0.08, 0.16, 0.14, 0x2a2a28, [-DW / 2 + 0.05, DH - 0.45, 0]),
+      G.box(0.1, 0.1, 0.18, 0xc0a040, [DW / 2 - 0.16, 1.0, 0])], 1);
+    // window wall: lower and upper log stubs around a framed opening (0.9 m - 1.9 m)
     var ww = [];
-    for (i = 0; i < 7; i++) if (i < 2 || i > 4) ww.push(P(cyl(0.18, 0.2, 2.6, 6), i % 2 ? 0x7a5a34 : 0x8a6a40, [-1.35 + i * 0.45, 1.3, 0]));
-    ww.push(G.box(1.4, 0.12, 0.12, 0x5a4020, [0, 1.9, 0])); // sill top
-    ww.push(G.box(1.4, 0.12, 0.12, 0x5a4020, [0, 0.9, 0]));
-    ww.push(G.box(0.12, 1.0, 0.12, 0x5a4020, [-0.7, 1.4, 0]));
-    ww.push(G.box(0.12, 1.0, 0.12, 0x5a4020, [0.7, 1.4, 0]));
+    for (i = 0; i < 7; i++){
+      var wx = -1.35 + i * 0.45, wc = i % 2 ? 0x7a5a34 : 0x8a6a40;
+      if (i < 2 || i > 4) ww.push(P(cyl(0.18, 0.2, 2.6, 6), wc, [wx, 1.3, 0]));
+      else { ww.push(P(cyl(0.18, 0.2, 0.84, 6), wc, [wx, 0.42, 0])); ww.push(P(cyl(0.18, 0.2, 0.64, 6), wc, [wx, 2.28, 0])); }
+      ww.push(P(new T.ConeGeometry(0.21, 0.4, 6), 0x8a6a40, [wx, 2.8, 0]));
+    }
+    ww.push(G.box(1.5, 0.12, 0.34, 0x5a4020, [0, 1.94, 0])); // head
+    ww.push(G.box(1.5, 0.12, 0.34, 0x5a4020, [0, 0.86, 0])); // sill
+    ww.push(G.box(0.1, 1.0, 0.3, 0x5a4020, [-0.7, 1.4, 0]));
+    ww.push(G.box(0.1, 1.0, 0.3, 0x5a4020, [0.7, 1.4, 0]));
     M.window = G.merge(ww, 1);
     M.shelf = G.merge([G.box(1.6, 0.08, 0.4, 0x8a6a40, [0, 1.2, 0]), G.box(0.08, 0.5, 0.08, 0x6a4a28, [-0.7, 0.95, 0]), G.box(0.08, 0.5, 0.08, 0x6a4a28, [0.7, 0.95, 0])], 1);
     M.torch_ground = G.merge([P(cyl(0.04, 0.05, 1.2, 5), 0x5a3a20, [0, 0.6, 0]), P(new T.ConeGeometry(0.1, 0.28, 5), 0xf09030, [0, 1.35, 0]), P(new T.ConeGeometry(0.05, 0.14, 5), 0xffe0a0, [0, 1.4, 0])], 1);
@@ -93,6 +114,12 @@
     hs.push(G.box(1.2, 0.15, 0.2, 0x5a4020, [0, 2.7, 3.0])); // lintel
     M.house = G.merge(hs, 0.9);
 
+    // door bar (засов): a beam held by two staples on the leaf; the keeper is a bracket on the jamb
+    M.latchBar = G.merge([G.box(0.5, 0.07, 0.05, 0x7a5a34, [0, 0, 0]), G.box(0.05, 0.05, 0.05, 0x5a3a20, [-0.12, 0.06, 0])], 1);
+    M.latchStaples = G.merge([
+      G.box(0.04, 0.03, 0.08, 0x2a2a28, [-0.15, 0.05, -0.015]), G.box(0.04, 0.03, 0.08, 0x2a2a28, [-0.15, -0.05, -0.015]), G.box(0.04, 0.13, 0.02, 0x2a2a28, [-0.15, 0, 0.035]),
+      G.box(0.04, 0.03, 0.08, 0x2a2a28, [0.15, 0.05, -0.015]), G.box(0.04, 0.03, 0.08, 0x2a2a28, [0.15, -0.05, -0.015]), G.box(0.04, 0.13, 0.02, 0x2a2a28, [0.15, 0, 0.035])], 1);
+    M.latchKeeper = G.merge([G.box(0.06, 0.03, 0.09, 0x2a2a28, [0, 0.05, 0]), G.box(0.06, 0.03, 0.09, 0x2a2a28, [0, -0.05, 0]), G.box(0.06, 0.13, 0.02, 0x2a2a28, [0, 0, 0.045])], 1);
     B.ghostMat = new T.MeshBasicMaterial({ color: 0x40ff60, transparent: true, opacity: 0.4, depthWrite: false, fog: false });
   };
     B.colliders = function(s){
@@ -102,11 +129,17 @@
     if (s.type === 'tent') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 1.15, 1.5, y - 1, y + 1.4));
     if (s.type === 'wall' || s.type === 'window') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 1.55, 0.22, y - 1, y + 3));
     if (s.type === 'doorframe'){
-      cols.push(W.obbWorld(s.x, s.z, s.rot, -1.15, 0, 0.25, 0.22, y - 1, y + 2.6));
-      cols.push(W.obbWorld(s.x, s.z, s.rot, 1.15, 0, 0.25, 0.22, y - 1, y + 2.6));
-      cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 1.4, 0.22, y + 2.2, y + 2.7));
+      // solid wall on both sides of the opening (opening = door leaf width), lintel above it
+      var ow = B.DOOR_W / 2, sw = (1.55 - ow) / 2;
+      cols.push(W.obbWorld(s.x, s.z, s.rot, -(ow + sw), 0, sw, 0.22, y - 1, y + 3));
+      cols.push(W.obbWorld(s.x, s.z, s.rot, ow + sw, 0, sw, 0.22, y - 1, y + 3));
+      cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, ow, 0.22, y + B.DOOR_H, y + 3));
     }
-    if (s.type === 'door' && !s.open) cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 0.55, 0.08, y - 1, y + 2.15));
+    if (s.type === 'door'){
+      // the leaf collider follows the leaf: it turns around the hinge with the door
+      var hg = B.hinge(s), a = s.rot + (s.ang || 0);
+      cols.push(W.obbWorld(hg[0], hg[1], a, B.DOOR_W / 2, 0, B.DOOR_W / 2, 0.06, y - 1, y + B.DOOR_H));
+    }
     if (s.type === 'floor') cols.push(LZ.Col.add({ t: 'c', x: s.x, z: s.z, r: 0.05, y0: y - 2, y1: y - 1 })); // negligible
     if (s.type === 'ceiling') { /* no player collision */ }
     if (s.type === 'storage') cols.push(W.obbWorld(s.x, s.z, s.rot, 0, 0, 0.55, 0.32, y - 1, y + 0.7));
@@ -123,8 +156,12 @@
     }
     return cols;
   };
+  // hinge of a door: the left edge of the leaf (local x = -DOOR_W/2), on the doorway line
+  B.hinge = function(s){ var c = Math.cos(s.rot), sn = Math.sin(s.rot), lx = -B.DOOR_W / 2; return [s.x + lx * c, s.z - lx * sn]; };
   B.create = function(type, x, z, rot, data){
     var g = LZ.world.g, y = g.h(x, z), def = B.DEFS[type];
+    // torches remember the surface they stand on (floor, boulder, wall height)
+    if ((type === 'torch_ground' || type === 'torch_wall') && data && data.y !== undefined && data.y !== null) y = data.y;
     var mesh = new T.Mesh(B.models[type], LZ.world.mats[def.mat]);
     mesh.position.set(x, y, z); mesh.rotation.y = rot; LZ.world.scene.add(mesh);
     var s = { type: type, x: x, y: y, z: z, rot: rot, mesh: mesh };
@@ -135,14 +172,25 @@
     }
     if (type === 'storage'){ s.inv = new LZ.Inv(20); if (data && data.inv) s.inv.load(data.inv); }
     if (type === 'door'){
-      s.open = !!(data && data.open); s.latched = !!(data && data.latched); s.latch = !!(data && data.latch);
-      if (s.open) s.mesh.rotation.y = rot + Math.PI * 0.45;
+      s.latched = !!(data && data.latched); s.latch = !!(data && data.latch); s.latchSide = data && data.latchSide < 0 ? -1 : 1;
+      // an open door from a save starts open and swings back by itself
+      s.ang = data && data.open && !s.latched ? 1.2 : 0; s.av = 0; s.idle = 0; s.latchT = s.latched ? 1 : 0;
+      s.open = s.ang !== 0;
+      // the leaf turns around its hinges: pivot group at the hinge, leaf offset by half its width
+      var hg = B.hinge(s);
+      LZ.world.scene.remove(mesh);
+      s.pivot = new T.Group(); s.pivot.position.set(hg[0], y, hg[1]); s.pivot.rotation.y = rot + s.ang;
+      mesh.position.set(B.DOOR_W / 2, 0, 0); mesh.rotation.y = 0; s.pivot.add(mesh);
+      LZ.world.scene.add(s.pivot);
+      s.cols.forEach(function(c){ LZ.Col.remove(c); }); s.cols = B.colliders(s);
+      if (s.latch) B.buildLatch(s);
     }
     if (type === 'torch_ground' || type === 'torch_wall'){
       s.fuel = data && data.fuel !== undefined ? data.fuel : 900;
       s.flame = new T.Mesh(B.models.flame, LZ.makeMat({ emis: 1 }));
       s.flame.scale.setScalar(0.55);
-      s.flame.position.set(s.x, s.y + (type === 'torch_wall' ? 1.85 : 1.35), s.z);
+      if (type === 'torch_wall') s.flame.position.set(s.x + Math.sin(rot) * 0.32, s.y + 1.85, s.z + Math.cos(rot) * 0.32);
+      else s.flame.position.set(s.x, s.y + 1.35, s.z);
       LZ.world.scene.add(s.flame);
     }
     B.list.push(s);
@@ -152,20 +200,201 @@
     LZ.world.scene.remove(s.mesh);
     if (s.flame) LZ.world.scene.remove(s.flame);
     if (s.latchMesh) LZ.world.scene.remove(s.latchMesh);
+    if (s.pivot) LZ.world.scene.remove(s.pivot);
+    if (s.keeperMesh) LZ.world.scene.remove(s.keeperMesh);
     (s.cols || []).forEach(function(c){ LZ.Col.remove(c); });
     var i = B.list.indexOf(s); if (i >= 0) B.list.splice(i, 1);
   };
   B.serialize = function(){
-    return B.list.map(function(s){ return { type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.open, latch: s.latch, latched: s.latched }; });
+    return B.list.map(function(s){ return { type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.type === 'door' ? Math.abs(s.ang || 0) > 0.05 : s.open, latch: s.latch, latched: s.latched, latchSide: s.type === 'door' && s.latch ? s.latchSide : undefined, y: (s.type === 'torch_ground' || s.type === 'torch_wall') ? +s.y.toFixed(3) : undefined }; });
   };
   B.load = function(arr){
     while (B.list.length) B.remove(B.list[0]);
     (arr || []).forEach(function(d){ if (B.DEFS[d.type]) B.create(d.type, d.x, d.z, d.rot, d); });
   };
+  B.doorIn = function(frame){ return B.list.some(function(d){ return d.type === 'door' && Math.hypot(d.x - frame.x, d.z - frame.z) < 0.3; }); };
   B.nearest = function(x, z, type, maxD, needLit){
     var best = null, bd = maxD;
     B.list.forEach(function(s){ if (type && s.type !== type) return; if (needLit && !(s.fuel > 0)) return; var d = Math.hypot(s.x - x, s.z - z); if (d < bd){ bd = d; best = s; } });
     return best;
+  };
+  // ---------- doors: latch (засов) on the leaf, physical push ----------
+  var LATCH_Y = 1.15;
+  function latchX(s){ return B.DOOR_W - 0.35 + (s.latchT || 0) * 0.22; } // slides 22 cm into the keeper when closed
+  B.buildLatch = function(s){
+    if (s.latchBar) return;
+    var sd = s.latchSide || 1, z = sd * 0.095, mat = LZ.world.mats.plank;
+    // bar and staples are children of the leaf's pivot: they move with the door
+    s.latchBar = new T.Mesh(B.models.latchBar, mat); s.latchBar.position.set(latchX(s), LATCH_Y, z); s.pivot.add(s.latchBar);
+    s.latchStaples = new T.Mesh(B.models.latchStaples, mat); s.latchStaples.position.set(B.DOOR_W - 0.35, LATCH_Y, z); s.pivot.add(s.latchStaples);
+    if (sd < 0){ s.latchBar.rotation.y = Math.PI; s.latchStaples.rotation.y = Math.PI; }
+    // keeper bracket on the jamb (part of the doorway, it does not swing)
+    var c = Math.cos(s.rot), sn = Math.sin(s.rot), lx = B.DOOR_W / 2 + 0.05, lz = sd * 0.11;
+    s.keeperMesh = new T.Mesh(B.models.latchKeeper, mat);
+    s.keeperMesh.position.set(s.x + lx * c + lz * sn, s.y + LATCH_Y, s.z - lx * sn + lz * c); s.keeperMesh.rotation.y = s.rot + (sd < 0 ? Math.PI : 0);
+    LZ.world.scene.add(s.keeperMesh);
+  };
+  B.installLatch = function(s, px, pz){
+    var c = Math.cos(s.rot), sn = Math.sin(s.rot), dx = px - s.x, dz = pz - s.z;
+    s.latchSide = (dx * sn + dz * c) >= 0 ? 1 : -1; // on the side where the player stands
+    s.latch = true; s.latched = false; s.latchT = 0; B.buildLatch(s);
+  };
+  B.doorClosed = function(s){ return Math.abs(s.ang || 0) < 0.02; };
+  var PR = 0.35; // player radius used by the controller
+  function sweepBlocked(s, a){
+    // sample points along the leaf at the new angle; any other collider there stops the swing
+    var hg = B.hinge(s), ca = Math.cos(s.rot + a), sa = Math.sin(s.rot + a);
+    for (var k = 0; k < 3; k++){
+      var d = 0.45 + k * (B.DOOR_W - 0.5) / 2, tp = { x: hg[0] + d * ca, z: hg[1] - d * sa };
+      if (LZ.Col.resolve(tp, 0.05, s.y + 0.3, 1.5)) return true;
+    }
+    return false;
+  }
+  B.updateDoors = function(dt){
+    var game = LZ.game, p = game && game.player; if (!p || dt <= 0) return;
+    for (var i = 0; i < B.list.length; i++){
+      var s = B.list[i]; if (s.type !== 'door') continue;
+      // latch slide animation
+      var lt = s.latched ? 1 : 0;
+      if (s.latchBar && s.latchT !== lt){ s.latchT = lt > s.latchT ? Math.min(1, s.latchT + dt * 3) : Math.max(0, s.latchT - dt * 3); s.latchBar.position.x = latchX(s); }
+      var a = s.ang || 0, wt = null;
+      if (s.latched){ s.av = 0; continue; }
+      var hg = B.hinge(s), c = Math.cos(s.rot), sn = Math.sin(s.rot);
+      var dx = p.pos.x - hg[0], dz = p.pos.z - hg[1], lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      var vx = p.vel.x * c - p.vel.z * sn, vz = p.vel.x * sn + p.vel.z * c;
+      var ux = Math.cos(a), uz = -Math.sin(a), nx = Math.sin(a), nz = Math.cos(a);
+      var along = lx * ux + lz * uz, dist = lx * nx + lz * nz, vn = vx * nx + vz * nz;
+      var touching = !p.dead && Math.abs(p.pos.y - s.y) < 1.5 && along > -0.1 && along < B.DOOR_W + 0.25 && Math.abs(dist) < PR + 0.06 + 0.08;
+      if (touching){
+        var side = dist >= 0 ? 1 : -1, push = -vn * side, lever = U.clamp(along, 0.45, B.DOOR_W);
+        // the body pushes the leaf: angular speed follows the walking speed at the contact point
+        if (push > 0.25){ wt = side * push / lever; s.idle = 0; }
+        if (Math.abs(dist) < PR + 0.04){ wt = (wt || 0) + side * 0.9; s.idle = 0; } // never pass through the player
+      }
+      if (wt === null){
+        s.idle = (s.idle || 0) + dt;
+        wt = s.idle > 0.6 ? U.clamp(-a * 1.8, -1.3, 1.3) : 0; // nobody pushes: swing back smoothly
+      }
+      s.av = (s.av || 0) + (U.clamp(wt, -3, 3) - (s.av || 0)) * Math.min(1, dt * 7);
+      var na = U.clamp(a + s.av * dt, -1.75, 1.75);
+      if (wt !== null && s.idle > 0.6 && a !== 0 && (na === 0 || (na > 0) !== (a > 0) || Math.abs(na) < 0.004)){ na = 0; s.av = 0; }
+      if (Math.abs(na) > Math.abs(a)){
+        // stopped by a wall or an object in the way (the leaf's own collider is left out of the test)
+        s.cols.forEach(function(cc){ LZ.Col.remove(cc); });
+        if (sweepBlocked(s, na)){ na = a; s.av = 0; }
+        s.cols = B.colliders(s);
+      }
+      if (na !== a){
+        s.ang = na; s.open = Math.abs(na) > 0.05; s.pivot.rotation.y = s.rot + na;
+        s.cols.forEach(function(cc){ LZ.Col.remove(cc); }); s.cols = B.colliders(s);
+      }
+    }
+  };
+  // ---------- torch placement surfaces: ground, built floors, walls, boulders ----------
+  var _tdir = new T.Vector3();
+  function wallBoxes(px, pz){
+    var out = [], g = LZ.world.g;
+    B.list.forEach(function(s){
+      if (Math.abs(s.x - px) > 8 || Math.abs(s.z - pz) > 8) return;
+      if (s.type === 'wall' || s.type === 'window' || s.type === 'doorframe') out.push({ x: s.x, z: s.z, rot: s.rot, cx: 0, cz: 0, hx: 1.55, hz: 0.22, y0: s.y + 0.9, y1: s.y + 2.4, s: s });
+      if (s.type === 'house') [[0, -3.0, 3.1, 0.15], [-3.0, 0, 0.15, 3.0], [3.0, 0, 0.15, 3.0], [-2.0, 3.0, 1.1, 0.15], [2.0, 3.0, 1.1, 0.15]].forEach(function(b){ out.push({ x: s.x, z: s.z, rot: s.rot, cx: b[0], cz: b[1], hx: b[2], hz: b[3], y0: s.y + 0.9, y1: s.y + 2.5, s: s }); });
+    });
+    g.houses.forEach(function(h){
+      if (Math.abs(h.x - px) > 14 || Math.abs(h.z - pz) > 14 || !h.W) return;
+      var W = h.W, D = h.D;
+      [[0, -D / 2, W / 2, 0.1], [-W / 2, 0, 0.1, D / 2], [W / 2, 0, 0.1, D / 2], [-(W / 4 + 0.3), D / 2, (W / 2 - 0.6) / 2, 0.1], [(W / 4 + 0.3), D / 2, (W / 2 - 0.6) / 2, 0.1]].forEach(function(b){ out.push({ x: h.x, z: h.z, rot: h.rot, cx: b[0], cz: b[1], hx: b[2], hz: b[3], y0: h.h + 0.9, y1: h.h + 2.5 }); });
+    });
+    return out;
+  }
+  function toBox(b, x, z){ var c = Math.cos(b.rot), sn = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; return [dx * c - dz * sn - b.cx, dx * sn + dz * c - b.cz]; }
+  function inWallBox(b, x, y, z){
+    if (y < b.y0 || y > b.y1) return false;
+    var L = toBox(b, x, z); if (Math.abs(L[0]) > b.hx || Math.abs(L[1]) > b.hz) return false;
+    var s = b.s; // no torches in the openings of doorways and windows
+    if (s && s.type === 'doorframe' && Math.abs(L[0]) < B.DOOR_W / 2 + 0.1 && y < s.y + B.DOOR_H + 0.2) return false;
+    if (s && s.type === 'window' && Math.abs(L[0]) < 0.78 && y > s.y + 0.8 && y < s.y + 2.0) return false;
+    return true;
+  }
+  function floorTop(px, pz, x, y, z){
+    // returns the top height of a built floor / house floor under (x,z) if the point reached it
+    var best = null, g = LZ.world.g;
+    B.list.forEach(function(s){
+      if (s.type !== 'floor' && s.type !== 'house') return;
+      var half = s.type === 'floor' ? 1.5 : 3.1, top = s.y + (s.type === 'floor' ? 0.12 : 0.155);
+      var c = Math.cos(s.rot), sn = Math.sin(s.rot), dx = x - s.x, dz = z - s.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (Math.abs(lx) <= half && Math.abs(lz) <= half && y <= top + 0.02 && y > top - 0.5) best = top;
+    });
+    g.houses.forEach(function(h){
+      if (!h.W || Math.abs(h.x - x) > 6 || Math.abs(h.z - z) > 6) return;
+      var top = h.h + 0.15, c = Math.cos(h.rot), sn = Math.sin(h.rot), dx = x - h.x, dz = z - h.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (Math.abs(lx) <= h.W / 2 - 0.1 && Math.abs(lz) <= h.D / 2 - 0.1 && y <= top + 0.02 && y > top - 0.5) best = top;
+    });
+    return best;
+  }
+  function boulderAt(x, y, z){
+    var near = LZ.world.resNear(x, z, 4, []);
+    for (var i = 0; i < near.length; i++){
+      var r = near[i]; if (r.type !== 'boulder' || !r.alive) continue;
+      var cy = r.y + 0.2 * r.s, rx = 1.05 * r.s, ry = 0.78 * r.s, dx = (x - r.x) / rx, dy = (y - cy) / ry, dz = (z - r.z) / rx;
+      if (dx * dx + dy * dy + dz * dz <= 1){
+        var nx = dx / rx, ny = dy / ry, nz = dz / rx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        return { r: r, ny: ny / nl };
+      }
+    }
+    return null;
+  }
+  // is the space taken by the torch free of other objects (the support itself is ignored)?
+  function torchFree(x, y, z, skip){
+    var hit = false, rad = 0.12;
+    var i0 = Math.floor((x - 2) / LZ.Col.cell), i1 = Math.floor((x + 2) / LZ.Col.cell), j0 = Math.floor((z - 2) / LZ.Col.cell), j1 = Math.floor((z + 2) / LZ.Col.cell);
+    for (var i = i0; i <= i1 && !hit; i++) for (var j = j0; j <= j1 && !hit; j++){
+      var arr = LZ.Col.grid[LZ.Col.key(i, j)]; if (!arr) continue;
+      for (var n = 0; n < arr.length && !hit; n++){
+        var c = arr[n]; if (skip && skip.indexOf(c) >= 0) continue;
+        if (y + 1.3 < c.y0 || y + 0.1 > c.y1) continue;
+        if (c.t === 'c'){ if (Math.hypot(x - c.x, z - c.z) < c.r + rad) hit = true; }
+        else { var lx = (x - c.x) * c.cs + (z - c.z) * c.sn, lz = -(x - c.x) * c.sn + (z - c.z) * c.cs; if (Math.abs(lx) < c.hx + rad && Math.abs(lz) < c.hz + rad) hit = true; }
+      }
+    }
+    return !hit;
+  }
+  B.torchSpot = function(type, cam){
+    var g = LZ.world.g; cam.getWorldDirection(_tdir);
+    var walls = type === 'torch_wall' ? wallBoxes(cam.position.x, cam.position.z) : null, px = cam.position.x, py = cam.position.y, pz = cam.position.z;
+    for (var t = 0.4; t < 4.5; t += 0.04){
+      var x = cam.position.x + _tdir.x * t, y = cam.position.y + _tdir.y * t, z = cam.position.z + _tdir.z * t;
+      if (type === 'torch_wall'){
+        for (var k = 0; k < walls.length; k++){
+          var b = walls[k]; if (!inWallBox(b, x, y, z)) continue;
+          var L0 = toBox(b, px, pz), L1 = toBox(b, x, z), nlx = 0, nlz = 0;
+          // which face did the ray cross: the axis on which the previous point was outside
+          if (Math.abs(L0[1]) > b.hz && (Math.abs(L1[0]) < b.hx - 0.05 || Math.abs(L0[0]) <= b.hx)) nlz = L0[1] > 0 ? 1 : -1; else nlx = L0[0] > 0 ? 1 : -1;
+          var c = Math.cos(b.rot), sn = Math.sin(b.rot), wx = nlx * c + nlz * sn, wz = -nlx * sn + nlz * c;
+          var fx = (nlx ? nlx * b.hx : L1[0]) + b.cx, fz = (nlz ? nlz * b.hz : L1[1]) + b.cz;
+          var hx = b.x + fx * c + fz * sn, hz = b.z - fx * sn + fz * c;
+          var by = U.clamp(y, b.y0, b.y1) - 1.4;
+          var rot = Math.atan2(wx, wz), ox = hx + wx * 0.075, oz = hz + wz * 0.075;
+          return { ok: true, x: ox, y: by, z: oz, rot: rot, surface: 'wall' };
+        }
+        if (y <= g.h(x, z)) return { ok: false, x: x, y: g.h(x, z), z: z, rot: 0, why: 'Настенный факел крепится только на стену' };
+        continue;
+      }
+      // ground torch: built floor, boulder top, terrain
+      var ft = floorTop(px, pz, x, y, z);
+      if (ft !== null) return finishGround(x, ft, z, null, 'floor');
+      var bo = boulderAt(x, y, z);
+      if (bo){ if (bo.ny < 0.6) return { ok: false, x: x, y: y, z: z, rot: 0, why: 'Слишком крутой бок валуна' }; return finishGround(x, y - 0.03, z, bo.r.col ? [bo.r.col] : null, 'boulder'); }
+      var gh = g.h(x, z);
+      if (y <= gh) return finishGround(x, gh, z, null, 'ground');
+    }
+    return { ok: false, x: px + _tdir.x * 3, y: g.h(px + _tdir.x * 3, pz + _tdir.z * 3), z: pz + _tdir.z * 3, rot: 0, why: 'Наведите на землю, пол, стену или валун' };
+    function finishGround(x, y, z, skip, surf){
+      var r = { ok: true, x: x, y: y, z: z, rot: LZ.game.player.yaw, surface: surf };
+      var w = g.water(x, z); if (w.level > y - 0.05){ r.ok = false; r.why = 'Нельзя ставить в воду'; return r; }
+      if (surf === 'ground' && g.slope(x, z) > 0.7){ r.ok = false; r.why = 'Слишком крутой склон'; return r; }
+      if (!torchFree(x, y, z, skip)){ r.ok = false; r.why = 'Мешает другой объект'; return r; }
+      return r;
+    }
   };
   // ---------- placement ----------
   B.start = function(slotIdx){
@@ -186,6 +415,14 @@
   var _dir = new T.Vector3();
   B.update = function(cam){
     if (!B.placing) return;
+    if (B.placing.type === 'torch_wall' || B.placing.type === 'torch_ground'){
+      var ts = B.torchSpot(B.placing.type, cam);
+      B.ghost.position.set(ts.x, ts.y, ts.z); B.ghost.rotation.y = ts.rot;
+      B.valid = ts.ok; B.gx = ts.x; B.gz = ts.z; B.gy = ts.y; B.grot = ts.rot; B.why = ts.why;
+      B.ghostMat.color.setHex(ts.ok ? 0x40ff60 : 0xff4030);
+      return;
+    }
+    B.gy = null; B.why = null; var frameHit = null;
     var g = LZ.world.g, p = LZ.game.player; cam.getWorldDirection(_dir);
     var hit = null;
     for (var t = 1.2; t < 7; t += 0.15){
@@ -216,7 +453,7 @@
         });
         // door snaps into doorframe center
         if (snap === 'door' && s.type === 'doorframe' && Math.hypot(s.x - gx, s.z - gz) < 1.6){
-          gx = s.x; gz = s.z; gy = s.y; rot = s.rot;
+          gx = s.x; gz = s.z; gy = s.y; rot = s.rot; frameHit = s;
         }
       });
     }
@@ -243,16 +480,21 @@
       for (var k = -1; k <= 1; k++){ var tp2 = { x: gx + c * k * 1.15, z: gz - sn * k * 1.15 }; if (LZ.Col.resolve(tp2, 0.2, gy, 1.5)) ok = false; }
     }
     if (gx * gx + gz * gz > 560 * 560) ok = false;
+    // a door goes only into a free doorway and takes its exact position and hinge line
+    if (B.placing.type === 'door'){
+      ok = !!frameHit && !B.doorIn(frameHit);
+      B.why = !frameHit ? 'Наведите на дверной проём' : (ok ? null : 'В проёме уже есть дверь');
+    }
     B.valid = ok; B.gx = gx; B.gz = gz; B.grot = rot;
     B.ghostMat.color.setHex(ok ? 0x40ff60 : 0xff4030);
   };
   B.place = function(){
     if (!B.placing) return false;
-    if (!B.valid){ LZ.ui.notify(null, 'Здесь нельзя строить', 'warn'); return false; }
+    if (!B.valid){ LZ.ui.notify(null, B.why || 'Здесь нельзя строить', 'warn'); return false; }
     var inv = LZ.game.inv, slot = inv.slots[B.placing.slot];
     if (!slot || slot.id !== B.placing.kit){ if (!inv.remove(B.placing.kit, 1)){ B.cancel(); return false; } }
     else { slot.n--; if (slot.n <= 0) inv.slots[B.placing.slot] = null; }
-    var s = B.create(B.placing.type, B.gx, B.gz, B.grot);
+    var s = B.create(B.placing.type, B.gx, B.gz, B.grot, B.gy !== null && B.gy !== undefined ? { y: B.gy } : undefined);
     LZ.audio.sfx('build', s.x, s.y, s.z);
     LZ.ui.notify(B.placing.kit, 'Построено: ' + B.DEFS[s.type].n);
     if (inv.count(B.placing.kit) === 0) B.cancel();
@@ -262,6 +504,7 @@
   };
   // per-frame: fires burn, flicker
   B.tick = function(dt, time){
+    B.updateDoors(dt);
     for (var i = 0; i < B.list.length; i++){
       var s = B.list[i];
       if (s.type === 'campfire' || s.type === 'torch_ground' || s.type === 'torch_wall'){
