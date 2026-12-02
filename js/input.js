@@ -156,21 +156,7 @@
     btn('tRot', function(){ act('rotate'); }, null, false);
     btn('tCancel', function(){ act('cancel'); }, null, false);
 
-    // Hotbar slots: reliable selection on touch (pointerdown + stopPropagation)
-    function setupHotbarTouch(){
-      var hb = document.getElementById('hotbar');
-      if (!hb) return;
-      hb.addEventListener('pointerdown', function(e){
-        var s = e.target.closest && e.target.closest('.slot');
-        if (!s || !s.classList.contains('hslot')) return;
-        e.preventDefault(); e.stopPropagation();
-        var n = +s.dataset.i;
-        if (!isNaN(n)) act('hotbar', n);
-      }, true);
-    }
-    // delay until UI creates slots
-    setTimeout(setupHotbarTouch, 0);
-    window.addEventListener('lz-ui-ready', setupHotbarTouch);
+    // Hotbar input lives in js/hotbar.js (Alpha 3.0): one Pointer Events handler per cell.
   };
   IN.setTouch = function(on){
     IN.touch = on; document.body.classList.toggle('touch', on);

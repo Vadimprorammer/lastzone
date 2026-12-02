@@ -1,4 +1,4 @@
-/* LAST ZONE - first person controller and survival stats */
+/* LAST ZONE - first person controller and survival stats (Alpha 3.0: floors, stairs, roofs, weather) */
 'use strict';
 (function(){
   var T = THREE, U = LZ;
@@ -11,11 +11,11 @@
     this.dead = false; this.inCave = false; this.hurtT = 0; this.surface = 'grass'; this.shelter = 0;
   };
   P.prototype.spawnAt = function(x, z, yaw){
-    var g = LZ.world.g; this.pos.set(x, g.h(x, z) + 0.1, z); this.vel.set(0, 0, 0); this.yaw = this.tyaw = yaw || 0; this.pitch = this.tpitch = 0;
+    var g = LZ.world.g; this.pos.set(x, (LZ.world.groundAt ? LZ.world.groundAt(x, z, g.h(x, z) + 3.5) : g.h(x, z)) + 0.1, z); this.vel.set(0, 0, 0); this.yaw = this.tyaw = yaw || 0; this.pitch = this.tpitch = 0;
   };
   P.prototype.surfaceAt = function(x, z, h){
     var g = LZ.world.g;
-    if (this.inHouse) return 'wood';
+    if (this.onPlat || this.inHouse) return 'wood';
     var w = g.water(x, z); if (w.level > h + 0.05) return 'water';
     if (g.roadInfo(x, z, { d: 0, h: 0, kind: null }).d < 4.5) return 'stone';
     var b = g.biome(x, z, h);
@@ -34,7 +34,7 @@
     var wantRun = inp.run && ml > 0.1 && !this.crouch && st.stam > 1 && mz < 0.3;
     var speed = this.crouch ? 2.0 : (wantRun ? 7.2 : 4.2) * Math.max(ml, 0.0);
     if (st.energy < 15) speed *= 0.75; if (st.hp < 25) speed *= 0.85;
-    var h0 = g.h(this.pos.x, this.pos.z), w0 = g.water(this.pos.x, this.pos.z), depth = w0.level - h0;
+    var W = LZ.world, h0 = g.h(this.pos.x, this.pos.z), w0 = g.water(this.pos.x, this.pos.z), depth = w0.level - h0;
     this.swim = depth > 1.35;
     if (this.swim) speed = (wantRun ? 3.4 : 2.4) * ml;
     this.running = wantRun && speed > 5;
@@ -56,20 +56,24 @@
     // --- horizontal integrate with slope limit ---
     var nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
     var h1 = g.h(nx, nz);
-    if (!this.swim && h1 > h0 + 0.02 && g.slope(nx, nz) > 1.05 && this.onGround){
+    // the slope limit applies to bare terrain only; floors, stairs and platforms are walkable
+    if (!this.swim && !this.onPlat && h1 > h0 + 0.02 && g.slope(nx, nz) > 1.05 && this.onGround && W.groundAt(nx, nz, this.pos.y) <= h1 + 0.01){
       var ex = -(g.h(nx + 0.5, nz) - g.h(nx - 0.5, nz)), ez = -(g.h(nx, nz + 0.5) - g.h(nx, nz - 0.5)), el = Math.hypot(ex, ez) || 1;
       nx = this.pos.x + ex / el * 1.2 * dt; nz = this.pos.z + ez / el * 1.2 * dt;
     }
     _np.x = nx; _np.z = nz;
     LZ.Col.resolve(_np, 0.35, this.pos.y, this.crouch ? 1.1 : 1.75);
     var r = Math.hypot(_np.x, _np.z), lim = 575;
-    if (r > lim){ _np.x *= lim / r; _np.z *= lim / r; if (!this.edgeWarn){ this.edgeWarn = true; LZ.ui.notify(null, 'Далі лише відкритий океан...', 'warn'); } } else if (r < lim - 20) this.edgeWarn = false;
+    if (r > lim){ _np.x *= lim / r; _np.z *= lim / r; if (!this.edgeWarn){ this.edgeWarn = true; LZ.ui.notify(null, 'Дальше только открытый океан...', 'warn'); } } else if (r < lim - 20) this.edgeWarn = false;
     this.pos.x = _np.x; this.pos.z = _np.z;
     this.pos.y += this.vel.y * dt;
-    var gh = g.h(this.pos.x, this.pos.z);
+    var th = g.h(this.pos.x, this.pos.z), gh = W.groundAt(this.pos.x, this.pos.z, this.pos.y - Math.min(0, this.vel.y * dt));
+    this.onPlat = gh > th + 0.05;
+    // ceilings: no jumping through a built ceiling or a house roof
+    if (this.vel.y > 0){ var rf = W.roofAt(this.pos.x, this.pos.z, this.pos.y); if (rf && rf.y - 0.15 < this.pos.y + 1.85){ this.pos.y = rf.y - 1.85 - 0.15; this.vel.y = 0; } }
     if (!this.swim){
       if (this.pos.y <= gh || (this.onGround && this.vel.y <= 0 && this.pos.y - gh < 0.45)){
-        if (!this.onGround && this.vel.y < -12){ var dmg = (-this.vel.y - 12) * 5; this.damage(dmg, 'Падіння'); }
+        if (!this.onGround && this.vel.y < -12){ var dmg = (-this.vel.y - 12) * 5; this.damage(dmg, 'Падение'); }
         if (!this.onGround && this.vel.y < -4){ this.land = Math.min(0.25, -this.vel.y * 0.015); LZ.audio.step(this.surface, 0.9); }
         this.pos.y = gh; this.vel.y = 0; this.onGround = true;
       } else this.onGround = false;
@@ -94,8 +98,9 @@
     // --- surroundings ---
     this.surface = this.surfaceAt(this.pos.x, this.pos.z, gh);
     this.inCave = !!g.inCave(this.pos.x, this.pos.z);
-    this.inHouse = false;
-    for (var i = 0; i < g.houses.length; i++){ var hs2 = g.houses[i]; if (Math.hypot(this.pos.x - hs2.x, this.pos.z - hs2.z) < 2.8) this.inHouse = true; }
+    // under a roof (house, tent, built ceiling): shelter from rain and a little warmth
+    this.roof = W.roofAt(this.pos.x, this.pos.z, this.pos.y);
+    this.inHouse = !!this.roof;
   };
   P.prototype.damage = function(v, why){
     if (this.dead || v <= 0) return;
@@ -119,14 +124,14 @@
     }
     // temperature: body drifts towards a target set by the surroundings
     var amb = env.ambient;
-    if (env.fire) amb += env.fire; if (env.shelter) amb += env.shelter; if (this.swim) amb -= 12; if (this.running) amb += 5; if (env.torch) amb += 4;
+    if (env.fire) amb += env.fire; if (env.shelter) amb += env.shelter; if (env.wet) amb -= env.wet * 7; if (env.wind && !this.inHouse) amb -= env.wind * 4; if (this.swim) amb -= 12; if (this.running) amb += 5; if (env.torch) amb += 4;
     var target = 36.6; if (amb < 12) target = 36.6 - (12 - amb) * 0.16; if (amb > 30) target = 36.6 + (amb - 30) * 0.12;
     s.temp += (c(target, 32, 40) - s.temp) * Math.min(1, dt * 0.02);
     // damage / regeneration
     var hd = 0;
     if (s.food <= 0) hd += 0.25; if (s.water <= 0) hd += 0.4; if (s.energy <= 0) hd += 0.12;
     if (s.temp < 35) hd += (35 - s.temp) * 0.3; if (s.temp > 38.5) hd += (s.temp - 38.5) * 0.3;
-    if (hd > 0){ s.hp -= hd * dt; if (s.hp <= 0){ s.hp = 0; LZ.game.die(s.water <= 0 ? 'Зневоднення' : s.food <= 0 ? 'Голод' : s.temp < 35 ? 'Переохолодження' : 'Виснаження'); } }
+    if (hd > 0){ s.hp -= hd * dt; if (s.hp <= 0){ s.hp = 0; LZ.game.die(s.water <= 0 ? 'Обезвоживание' : s.food <= 0 ? 'Голод' : s.temp < 35 ? 'Переохлаждение' : 'Истощение'); } }
     else if (s.food > 50 && s.water > 50 && s.energy > 20 && s.temp > 35.5) s.hp = c(s.hp + dt * 0.2, 0, 100);
     this.hurtT = Math.max(0, this.hurtT - dt);
   };
