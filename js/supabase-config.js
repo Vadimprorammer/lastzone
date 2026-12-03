@@ -13,7 +13,7 @@
  */
 'use strict';
 window.LZ_SUPABASE_CONFIG = {
-  SUPABASE_URL: 'https://bbpdakojxowcterysknu.supabase.co/rest/v1/',
+  SUPABASE_URL: 'https://bbpdakojxowcterysknu.supabase.co',
   SUPABASE_PUBLISHABLE_KEY: atob('c2JfcHVibGlzaGFibGVfTWNwSFcySzNIRjk1Z3lhUUl6UXdDZ195aW82MW5GMg=='),
 
   // Зафиксированная версия браузерного клиента Supabase JS v2 (загружается только при входе в мультиплеер).
