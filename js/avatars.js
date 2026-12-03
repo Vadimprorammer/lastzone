@@ -92,10 +92,10 @@
       var sw = Math.min(0.9, a.spd * 0.16) * Math.sin(a.ph);
       a.ll.rotation.x = air ? -0.5 : sw; a.rl.rotation.x = air ? 0.3 : -sw;
       a.la.rotation.x = -sw * 0.8; a.ra.rotation.x = sw * 0.8;
-      if (a.swingT >= 0){ a.swingT += dt; var st = a.swingT / 0.45; if (st >= 1) a.swingT = -1; else a.ra.rotation.x = -2.2 * Math.sin(st * Math.PI); }
+      if (a.swingT >= 0){ a.swingT += dt; var st = a.swingT / 0.45; if (st >= 1) a.swingT = -1; else a.ra.rotation.x = 2.2 * Math.sin(st * Math.PI); }
       a.body.position.y = crouch ? -0.35 : (swim ? -1.1 : 0);
       a.body.rotation.x = crouch ? 0.25 : (swim ? 1.1 : 0);
-      a.head.rotation.x = U.clamp(-a.pitch * 0.6, -0.6, 0.6);
+      a.head.rotation.x = U.clamp(a.pitch * 0.6, -0.6, 0.6);
       a.held.visible = !!a.h && a.h !== 'torch'; a.flame.visible = a.h === 'torch';
       a.g.position.set(a.x, a.y, a.z);
       a.g.rotation.set(dead ? Math.PI / 2 : 0, a.yaw, 0);
