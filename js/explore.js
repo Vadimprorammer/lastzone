@@ -12,17 +12,33 @@
     washed:   { model: 'crate', label: 'Ящик, выброшенный морем', loot: [['canned', 1, 2], ['water_c', 1, 1], ['scrap', 1, 3], ['flask', 0, 1]] }
   };
   E.reset = function(){ clearMeshes(); E.finds = []; E.t = 180 + Math.random() * 120; };
-  E.serialize = function(){ return { t: Math.round(E.t), finds: E.finds.filter(function(f){ return !f.taken; }).map(function(f){ return { k: f.k, x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2), r: +f.rot.toFixed(2) }; }) }; };
+  E.serialize = function(){ return { t: Math.round(E.t), finds: E.finds.filter(function(f){ return !f.taken; }).map(function(f){ return { id: f.id, k: f.k, x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2), r: +f.rot.toFixed(2) }; }) }; };
   E.load = function(d){
     E.reset();
     if (!d) return;
     if (d.t) E.t = d.t;
-    (d.finds || []).forEach(function(f){ if (FIND[f.k]) addFind(f.k, f.x, f.z, f.r, f.y); });
+    (d.finds || []).forEach(function(f){ if (FIND[f.k]) addFind(f.k, f.x, f.z, f.r, f.y, f.id); });
   };
+  // ---------- multiplayer: finds are shared (added and taken through the host) ----------
+  E.validKind = function(k){ return !!FIND[k]; };
+  E.byId = function(id){ for (var i = 0; i < E.finds.length; i++) if (E.finds[i].id === id && !E.finds[i].taken) return E.finds[i]; return null; };
+  E.addNet = function(f){ if (!f || !FIND[f.k] || E.byId(f.id)) return; addFind(f.k, f.x, f.z, f.r, f.y, f.id); };
+  E.removeNet = function(id){ var f = E.byId(id); if (!f) return; f.taken = true; if (f.mesh){ LZ.world.scene.remove(f.mesh); f.mesh = null; } };
+  E.reconcile = function(ex, taken){
+    var want = {}; ((ex && ex.finds) || []).forEach(function(f){ if (f.id && !(taken && taken[f.id])) want[f.id] = f; });
+    E.finds.slice().forEach(function(f){ if (f.taken) return; if (!want[f.id]) E.removeNet(f.id); else delete want[f.id]; });
+    for (var k in want) E.addNet(want[k]);
+  };
+  // a new find: in multiplayer it is proposed to the host so that every player sees the same object
+  function placeFind(k, x, z, rot){
+    if (LZ.game.mp && LZ.Net){ LZ.Net.request('find_add', { f: { id: 'f' + LZ.Net.rid(9), k: k, x: +x.toFixed(2), z: +z.toFixed(2), r: +rot.toFixed(2) } }); return; }
+    addFind(k, x, z, rot);
+  }
   function clearMeshes(){ E.finds.forEach(function(f){ if (f.mesh) LZ.world.scene.remove(f.mesh); }); }
-  function addFind(k, x, z, rot, y){
+  var fidSeq = 0;
+  function addFind(k, x, z, rot, y, id){
     var g = LZ.world.g, def = FIND[k];
-    var f = { k: k, x: x, z: z, y: y === undefined ? g.h(x, z) : y, rot: rot || 0, label: def.label, verb: 'Обыскать' };
+    var f = { id: id || ('f' + Date.now().toString(36) + (++fidSeq)), k: k, x: x, z: z, y: y === undefined || y === null ? g.h(x, z) : y, rot: rot || 0, label: def.label, verb: 'Обыскать' };
     f.mesh = new T.Mesh(LZ.models[def.model], LZ.world.mats.metal); f.mesh.position.set(f.x, f.y, f.z); f.mesh.rotation.y = f.rot; LZ.world.scene.add(f.mesh);
     E.finds.push(f);
     while (E.finds.length > 12){ var o = E.finds.shift(); if (o.mesh) LZ.world.scene.remove(o.mesh); }
@@ -89,6 +105,7 @@
       A.bias = { type: 'wolf', ang: a, until: game.T + 3 };
       setTimeout(function(){ LZ.ui.notify(null, 'Вдалеке, на ' + LZ.dirName(Math.cos(a), Math.sin(a)) + ', завыла стая', 'warn'); }, 2600);
     } else if (ev === 'herd'){
+      if (A.netMirror) return; // multiplayer: only the host spawns animals
       s = spot(px, pz, a, 55, 75); if (!s) return;
       var herd = A.spawnGroup('deer', s[0], s[1], 2 + Math.floor(Math.random() * 2)), ta = a + Math.PI * 0.5;
       herd.forEach(function(d){ d.state = 'wander'; d.st = 25; d.tx = s[0] + Math.cos(ta) * 60; d.tz = s[1] + Math.sin(ta) * 60; });
@@ -97,11 +114,11 @@
       LZ.audio.sfx('snap', px + Math.cos(back) * 14, p.pos.y + 0.5, pz + Math.sin(back) * 14);
       setTimeout(function(){ LZ.audio.sfx('creature', px + Math.cos(a) * 60, p.pos.y + 4, pz + Math.sin(a) * 60); }, 2200);
       s = spot(px, pz, a, 35, 50);
-      if (s) addFind('tornbag', s[0], s[1], Math.random() * 6.28);
+      if (s) placeFind('tornbag', s[0], s[1], Math.random() * 6.28);
       game.dirty = true;
     } else if (ev === 'lostpack'){
       s = spot(px, pz, a, 25, 45); if (!s) return;
-      addFind('lostpack', s[0], s[1], Math.random() * 6.28);
+      placeFind('lostpack', s[0], s[1], Math.random() * 6.28);
       var f = A.flock; if (f){ f.state = 'fly'; f.x = s[0]; f.z = s[1]; f.t = 60; f.alt = 9; } // birds circle low over it
       setTimeout(function(){ if (A.flock) A.flock.alt = 18; }, 60000);
       game.dirty = true;
@@ -109,7 +126,7 @@
       var g = LZ.world.g, best = null;
       for (var k = 0; k < 24 && !best; k++){ var aa = Math.random() * 6.283, r = 20 + Math.random() * 50, x = px + Math.cos(aa) * r, z = pz + Math.sin(aa) * r, h = g.h(x, z); if (h > 0.4 && h < 2.2 && g.water(x, z).level < h - 0.2 && g.biome(x, z, h) === 'beach') best = [x, z]; }
       if (!best) return;
-      addFind('washed', best[0], best[1], Math.random() * 6.28);
+      placeFind('washed', best[0], best[1], Math.random() * 6.28);
       LZ.ui.notify(null, 'Волны вынесли что-то на берег неподалёку', 'info'); game.dirty = true;
     }
   }

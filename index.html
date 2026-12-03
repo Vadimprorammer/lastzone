@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0c0a">
-<title>LAST ZONE Alpha 3.1</title>
+<title>LAST ZONE Alpha 3.2 Multiplayer</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -15,7 +15,9 @@
 
 <div id="hud" class="hidden">
   <div id="stats"></div>
-  <div id="topright"><div id="clock"></div><div id="fps"></div></div>
+  <div id="topright"><div id="clock"></div><div id="fps"></div>
+    <div id="netBox" class="hidden"><div id="netStatus" class="netStatus"><i></i><span></span></div><div id="netSave" class="netSave"></div><div id="netPlayers" class="netPlayers"></div></div>
+  </div>
   <div id="compass"><div id="compassStrip"></div><div id="compassMark"></div></div>
   <div id="cross"></div>
   <div id="prompt"></div>
@@ -86,11 +88,12 @@
     <div class="mbtns">
       <button id="btnContinue">Продолжить</button>
       <button id="btnNew">Новая игра</button>
+      <button id="btnMulti">Мультиплеер</button>
       <button id="btnGuide">Как играть</button>
       <button id="btnSettings">Настройки</button>
       <button id="btnCredits">Автори</button>
     </div>
-    <div class="ver">Alpha 3.1 · WebGL 1</div>
+    <div class="ver">Alpha 3.2 · WebGL 1 <span id="mpUserLine" class="mpUserLine"></span></div>
   </div>
   <div class="hint">WASD — движение · Shift — бег · Space — прыжок · C — присед · E — взаимодействие · ЛКМ — удар/использование · TAB — инвентарь · B — строительство · M — карта · Esc — пауза</div>
 </div>
@@ -241,6 +244,7 @@
 
 <div id="pausePanel" class="screen dim hidden">
   <div class="box"><h2>Пауза</h2>
+    <div id="pMpInfo" class="mpPauseInfo hidden"></div>
     <div class="mbtns"><button id="pResume">Продолжить</button><button id="pSave">Сохранить гру</button><button id="pGuide">Как играть</button><button id="pSettings">Настройки</button><button id="pMenu">Головне меню</button></div>
   </div>
 </div>
@@ -251,6 +255,36 @@
   </div>
 </div>
 
+
+<!-- ===== MULTIPLAYER (Alpha 3.2): accounts, cloud worlds, invitations ===== -->
+<div id="mpPanel" class="screen dim hidden">
+  <div class="box wide mpbox">
+    <div class="phead"><h2 id="mpTitle">Мультиплеер</h2><button class="x" id="mpClose" aria-label="Закрыть">✕</button></div>
+    <div id="mpBusy" class="mpBusy hidden"><span class="spin"></span><span id="mpBusyText">Загрузка...</span></div>
+    <div id="mpError" class="mpError hidden" role="alert"></div>
+    <div id="mpOk" class="mpOk hidden" role="status"></div>
+    <div id="mpInfoView" class="hidden"><div id="mpInfoText" class="mpInfo"></div><div class="btns"><button id="mpInfoBack">Назад</button></div></div>
+    <div id="mpAuthView" class="hidden">
+      <div class="tabs" id="mpAuthTabs"><button type="button" data-auth="login" class="on">Вход</button><button type="button" data-auth="register">Регистрация</button></div>
+      <form id="mpAuthForm" autocomplete="on" novalidate>
+        <label class="fld"><span>Электронная почта</span><input id="mpEmail" type="email" autocomplete="email" maxlength="254" inputmode="email" spellcheck="false"></label>
+        <label class="fld"><span>Пароль</span><input id="mpPass" type="password" autocomplete="current-password" maxlength="72"></label>
+        <label class="fld mpRegOnly hidden"><span>Игровой никнейм</span><input id="mpNick" type="text" maxlength="20" autocomplete="nickname" spellcheck="false" placeholder="3–20 символов: буквы, цифры, _ -"></label>
+        <div class="btns"><button type="submit" id="mpAuthSubmit">Войти</button><button type="button" id="mpForgot" class="ghost">Забыли пароль?</button><button type="button" id="mpAuthBack">Назад</button></div>
+      </form>
+      <p class="muted mpNote">Аккаунт нужен только для мультиплеера. Одиночная игра работает без него. Никнейм виден другим игрокам над персонажем.</p>
+    </div>
+    <div id="mpWorldsView" class="hidden">
+      <div class="mpUser"><span>Игрок: <b id="mpUserName"></b> <span class="muted" id="mpUserEmail"></span></span><button type="button" id="mpLogout" class="small">Выйти из аккаунта</button></div>
+      <h3>МОИ МИРЫ</h3>
+      <div id="mpWorldList" class="mpList scroll"></div>
+      <div class="btns mpFoot"><button type="button" id="mpCreate">Создать мир</button><button type="button" id="mpJoin">Присоединиться по коду</button><button type="button" id="mpRefresh">Обновить список</button><button type="button" id="mpBack">Назад</button></div>
+    </div>
+  </div>
+</div>
+<div id="mpDialog" class="screen dim hidden">
+  <div class="box mpdlg"><h2 id="mpDlgTitle"></h2><div id="mpDlgBody"></div><div id="mpDlgError" class="mpError hidden" role="alert"></div><div class="btns" id="mpDlgBtns"></div></div>
+</div>
 <div id="loading" class="screen">
   <div class="title"><h1>LAST ZONE</h1></div>
   <div class="lbar"><div id="loadBar"></div></div>
@@ -280,6 +314,11 @@
 <script src="js/input.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
+<!-- multiplayer (idle until the МУЛЬТИПЛЕЕР button is used; the Supabase client is loaded on demand) -->
+<script src="js/supabase-config.js"></script>
+<script src="js/net.js"></script>
+<script src="js/avatars.js"></script>
+<script src="js/mpui.js"></script>
 
 <div id="rotateGate" aria-hidden="true">
   <div class="rg-card">

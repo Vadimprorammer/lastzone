@@ -7,6 +7,8 @@
   IN.init = function(canvas){
     // ---- keyboard ----
     window.addEventListener('keydown', function(e){
+      // text fields of the multiplayer screens (e-mail, password, world name, invite code) get their keys untouched
+      if (e.target && e.target.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
       var k = e.code || e.key;
       if (k === 'Tab' || k === 'Space' || k === 'ArrowUp' || k === 'ArrowDown') e.preventDefault();
       if (e.repeat){ IN.keys[k] = true; return; }

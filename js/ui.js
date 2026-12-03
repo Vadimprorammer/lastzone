@@ -87,6 +87,7 @@
   function moveItem(c1, i1, c2, i2){
     var a = container(c1), b = container(c2); if (!a || !b) return;
     a.move(i1, i2, b); UI.sel = null; LZ.audio.sfx('click'); UI.refreshInv(); LZ.game.dirty = true;
+    if (UI.open === 'storage' && UI.storage && (c1 === 's' || c2 === 's') && LZ.game.mpChestChanged) LZ.game.mpChestChanged(UI.storage);
   }
   function tapSlot(s){
     var c = s.dataset.c, i = +s.dataset.i, inv = container(c);
@@ -95,7 +96,9 @@
       var other = c === 's' ? LZ.game.inv : UI.storage.inv;
       var left = other.add(it.id, it.n, it.d);
       if (left > 0) { it.n = left; UI.notify(null, 'Нет места', 'warn'); } else inv.slots[i] = null;
-      LZ.audio.sfx('click'); UI.refreshInv(); LZ.game.dirty = true; return;
+      LZ.audio.sfx('click'); UI.refreshInv(); LZ.game.dirty = true;
+      if (LZ.game.mpChestChanged) LZ.game.mpChestChanged(UI.storage); // multiplayer: the chest is shared
+      return;
     }
     if (UI.sel && (UI.sel.c !== c || UI.sel.i !== i)){ moveItem(UI.sel.c, UI.sel.i, c, i); return; }
     if (UI.sel && UI.sel.c === c && UI.sel.i === i){ UI.sel = null; UI.refreshInv(); return; }
@@ -210,9 +213,13 @@
   UI.openInv = function(tab, craftFilter){
     UI.closeAll(true); UI.open = 'inv'; UI.sel = null; UI.show('invPanel', true); UI.setTab(tab || 'inv'); UI.craftFilter = craftFilter || null; UI.refreshInv(); LZ.input.unlock();
   };
-  UI.openStorage = function(s){ UI.closeAll(true); UI.open = 'storage'; UI.storage = s; UI.show('storagePanel', true); UI.refreshInv(); LZ.input.unlock(); };
+  UI.openStorage = function(s, granted){
+    // multiplayer: one player at a time uses a chest; the host gives the lock first
+    if (LZ.game.mp && !granted && LZ.game.mpOpenStorage){ LZ.game.mpOpenStorage(s); return; }
+    UI.closeAll(true); UI.open = 'storage'; UI.storage = s; UI.show('storagePanel', true); UI.refreshInv(); LZ.input.unlock(); };
   UI.closeAll = function(keepLock){
     ['invPanel', 'storagePanel', 'structPanel', 'mapPanel'].forEach(function(p){ UI.show(p, false); });
+    if (UI.open === 'storage' && UI.storage && LZ.game.mp && LZ.game.mpCloseStorage) LZ.game.mpCloseStorage(UI.storage);
     var was = UI.open; UI.open = null; UI.sel = null; UI.storage = null;
     if (was && !keepLock && LZ.game.state === 'play') LZ.input.lock();
     UI.refreshInv();
@@ -287,6 +294,7 @@
     g.crates.forEach(function(c){ if (c.kind === 'stash' && !LZ.game.looted[c.id]) mark('stash' + c.id, c.x, c.z, 'Тайник', '#dc4'); });
     LZ.Build.list.forEach(function(s){ var p = P(s.x, s.z); ctx.fillStyle = s.type === 'campfire' ? '#f80' : '#dc8'; ctx.fillRect(p[0] - 2, p[1] - 2, 4, 4); });
     var sp = LZ.game.spawn; if (sp.bed){ var bp = P(sp.x, sp.z); ctx.fillStyle = '#6f6'; ctx.fillText('⌂', bp[0], bp[1] + 4); }
+    if (LZ.game.mp && LZ.Avatars){ for (var au in LZ.Avatars.map){ var av = LZ.Avatars.map[au]; if (!av.init) continue; var ap = P(av.x, av.z); ctx.fillStyle = '#6cf'; ctx.fillRect(ap[0] - 3, ap[1] - 3, 6, 6); ctx.fillText(av.name, ap[0] + 6, ap[1] + 4); } } // other players
     var pl = LZ.game.player, pp = P(pl.pos.x, pl.pos.z);
     ctx.save(); ctx.translate(pp[0], pp[1]); ctx.rotate(-pl.yaw); ctx.fillStyle = '#ff3'; ctx.strokeStyle = '#000';
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();

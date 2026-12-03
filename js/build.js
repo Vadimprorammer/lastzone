@@ -263,6 +263,8 @@
     var mesh = new T.Mesh(geo, LZ.world.mats[def.mat]);
     mesh.position.set(x, y, z); mesh.rotation.y = rot; LZ.world.scene.add(mesh);
     var s = { type: type, x: x, y: y, z: z, rot: rot, mesh: mesh };
+    // stable id: lets two players refer to the same structure (kept in saves; old saves get new ids on load)
+    s.id = data && typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(data.id) ? data.id : B.newId();
     if (type === 'ceiling'){ s.legacy = legacy; s.w = cw || 3.1; s.d = cd || 3.1; }
     s.cols = B.colliders(s);
     if (type === 'campfire'){
@@ -304,8 +306,14 @@
     (s.cols || []).forEach(function(c){ LZ.Col.remove(c); });
     var i = B.list.indexOf(s); if (i >= 0) B.list.splice(i, 1);
   };
-  B.serialize = function(){
-    return B.list.map(function(s){ return { type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.type === 'door' ? Math.abs(s.ang || 0) > 0.05 : s.open, latch: s.latch, latched: s.latched, latchSide: s.type === 'door' && s.latch ? s.latchSide : undefined, y: (s.type === 'torch_ground' || s.type === 'torch_wall') ? +s.y.toFixed(3) : undefined,
+  var idSeq = 0, idPrefix = null;
+  B.newId = function(){
+    if (!idPrefix){ var a = 'abcdefghijklmnopqrstuvwxyz0123456789'; idPrefix = ''; for (var i = 0; i < 6; i++) idPrefix += a.charAt(Math.floor(Math.random() * 36)); }
+    return 's' + idPrefix + (Date.now() % 1e8).toString(36) + (++idSeq).toString(36);
+  };
+  B.serializeOne = function(s){ return B.serialize([s])[0]; };
+  B.serialize = function(list){
+    return (list || B.list).map(function(s){ return { id: s.id, type: s.type, x: +s.x.toFixed(2), z: +s.z.toFixed(2), rot: +s.rot.toFixed(3), fuel: s.fuel, inv: s.inv ? s.inv.slots : undefined, open: s.type === 'door' ? Math.abs(s.ang || 0) > 0.05 : s.open, latch: s.latch, latched: s.latched, latchSide: s.type === 'door' && s.latch ? s.latchSide : undefined, y: (s.type === 'torch_ground' || s.type === 'torch_wall') ? +s.y.toFixed(3) : undefined,
       cy: s.type === 'ceiling' && !s.legacy ? +s.y.toFixed(3) : undefined, cw: s.type === 'ceiling' && !s.legacy ? +s.w.toFixed(2) : undefined, cd: s.type === 'ceiling' && !s.legacy ? +s.d.toFixed(2) : undefined }; });
   };
   B.load = function(arr){
@@ -359,6 +367,14 @@
       if (s.latchBar && s.latchT !== lt){ s.latchT = lt > s.latchT ? Math.min(1, s.latchT + dt * 3) : Math.max(0, s.latchT - dt * 3); s.latchBar.position.x = latchX(s); }
       var a = s.ang || 0, wt = null;
       if (s.latched){ s.av = 0; continue; }
+      if (s.pushT > 0) s.pushT -= dt;
+      // multiplayer: another player is pushing this door — follow the angle they send
+      if (s.netT > 0){
+        s.netT -= dt; s.idle = 0; s.av = 0;
+        var nna = a + (s.netAng - a) * Math.min(1, dt * 10); if (Math.abs(nna - s.netAng) < 0.003) nna = s.netAng;
+        if (nna !== a) setDoorAng(s, a, nna);
+        continue;
+      }
       var hg = B.hinge(s), c = Math.cos(s.rot), sn = Math.sin(s.rot);
       var dx = p.pos.x - hg[0], dz = p.pos.z - hg[1], lx = dx * c - dz * sn, lz = dx * sn + dz * c;
       var vx = p.vel.x * c - p.vel.z * sn, vz = p.vel.x * sn + p.vel.z * c;
@@ -368,7 +384,7 @@
       if (touching){
         var side = dist >= 0 ? 1 : -1, push = -vn * side, lever = U.clamp(along, 0.45, B.DOOR_W);
         // the body pushes the leaf: angular speed follows the walking speed at the contact point
-        if (push > 0.25){ wt = side * push / lever; s.idle = 0; }
+        if (push > 0.25){ wt = side * push / lever; s.idle = 0; s.pushT = 0.5; }
         if (Math.abs(dist) < PR + 0.04){ wt = (wt || 0) + side * 0.9; s.idle = 0; } // never pass through the player
       }
       if (wt === null){
@@ -384,14 +400,15 @@
         if (sweepBlocked(s, na)){ na = a; s.av = 0; }
         s.cols = B.colliders(s);
       }
-      if (na !== a){
-        if (Math.abs(a) < 0.02 && Math.abs(na) >= 0.02 && !s.sndOpen){ s.sndOpen = true; LZ.audio.sfx('door_open', s.x, s.y + 1.2, s.z); }
-        if (na === 0 && s.sndOpen){ s.sndOpen = false; LZ.audio.sfx('door_close', s.x, s.y + 1.2, s.z); }
-        s.ang = na; s.open = Math.abs(na) > 0.05; s.pivot.rotation.y = s.rot + na;
-        s.cols.forEach(function(cc){ LZ.Col.remove(cc); }); s.cols = B.colliders(s);
-      }
+      if (na !== a) setDoorAng(s, a, na);
     }
   };
+  function setDoorAng(s, a, na){
+    if (Math.abs(a) < 0.02 && Math.abs(na) >= 0.02 && !s.sndOpen){ s.sndOpen = true; LZ.audio.sfx('door_open', s.x, s.y + 1.2, s.z); }
+    if (na === 0 && s.sndOpen){ s.sndOpen = false; LZ.audio.sfx('door_close', s.x, s.y + 1.2, s.z); }
+    s.ang = na; s.open = Math.abs(na) > 0.05; s.pivot.rotation.y = s.rot + na;
+    s.cols.forEach(function(cc){ LZ.Col.remove(cc); }); s.cols = B.colliders(s);
+  }
   // ---------- torch placement surfaces: ground, built floors, walls, boulders ----------
   var _tdir = new T.Vector3();
   function wallBoxes(px, pz){
@@ -629,6 +646,7 @@
     var s = B.placing.type === 'ceiling' ? B.create('ceiling', B.gx, B.gz, B.grot, { cy: B.gy, cw: B.gw, cd: B.gd })
       : B.create(B.placing.type, B.gx, B.gz, B.grot, B.gy !== null && B.gy !== undefined ? { y: B.gy } : undefined);
     LZ.audio.sfx('build', s.x, s.y, s.z);
+    if (LZ.game.mp && LZ.game.mpStructPlaced) LZ.game.mpStructPlaced(s); // multiplayer: announce the new structure to the world
     LZ.ui.notify(B.placing.kit, 'Построено: ' + B.DEFS[s.type].n);
     if (inv.count(B.placing.kit) === 0) B.cancel();
     else { var idx = inv.slots.findIndex(function(q){ return q && q.id === B.placing.kit; }); B.placing.slot = idx; }

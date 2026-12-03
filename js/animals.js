@@ -85,15 +85,15 @@
     var lim = (g.LIMIT || 575) - 35; if (x * x + z * z > lim * lim) return false;
     return true;
   }
-  A.spawn = function(type, x, z, home){
+  A.spawn = function(type, x, z, home, opts){
     var M = A.models[type], grp = new T.Group(), g = LZ.world.g;
     var body = new T.Mesh(M.body, A.mat); grp.add(body);
-    var male = type === 'deer' && Math.random() < 0.45;
+    var male = opts && opts.male !== undefined ? !!opts.male : (type === 'deer' && Math.random() < 0.45);
     var hp = new T.Group(); hp.position.set(M.neck[0], M.neck[1], 0); hp.add(new T.Mesh(male ? M.headM : M.head, A.mat)); grp.add(hp);
     var legs = M.legs.map(function(l){ var m = new T.Mesh(l[3] ? M.leg : M.legB, A.mat); m.position.set(l[0], l[1], l[2]); grp.add(m); return m; });
     var tail = null; if (M.tail){ tail = new T.Mesh(M.tail, A.mat); tail.position.set(M.tailAt[0], M.tailAt[1], 0); tail.rotation.z = -0.65; grp.add(tail); }
     var far = new T.Mesh(M.far, A.mat); far.visible = false;
-    var sz = type === 'rabbit' ? 0.9 + Math.random() * 0.25 : 0.88 + Math.random() * 0.24;
+    var sz = opts && opts.size ? opts.size : (type === 'rabbit' ? 0.9 + Math.random() * 0.25 : 0.88 + Math.random() * 0.24);
     grp.scale.setScalar(sz); far.scale.setScalar(sz);
     var sh = new T.Mesh(LZ.models.blob, LZ.world.mats.shadow); sh.renderOrder = 1; sh.scale.set(type === 'deer' ? 2.0 * sz : (type === 'wolf' ? 1.5 * sz : 0.55 * sz), 1, type === 'deer' ? 1.0 * sz : (type === 'wolf' ? 0.8 * sz : 0.4 * sz));
     LZ.world.scene.add(grp); LZ.world.scene.add(far); LZ.world.scene.add(sh);
@@ -103,6 +103,8 @@
       home: home || null, look: 0 };
     // keep the existing fields used by the rest of the game
     a.fl = legs[0]; a.bl = legs[2];
+    // network id (multiplayer): the host names every animal, the other players mirror it by this id
+    a.nid = opts && opts.nid ? opts.nid : A.newNid();
     A.list.push(a); return a;
   };
   A.remove = function(a){ var s = LZ.world.scene; s.remove(a.g); if (a.far) s.remove(a.far); if (a.sh) s.remove(a.sh); var i = A.list.indexOf(a); if (i >= 0) A.list.splice(i, 1); };
@@ -131,8 +133,23 @@
     return out;
   };
   A.bias = null; // { type, ang, until } set by world events (a howl from one direction brings wolves from there)
+  var nidSeq = 0, nidPre = Math.random().toString(36).slice(2, 6);
+  A.newNid = function(){ return nidPre + (++nidSeq).toString(36); };
+  // multiplayer: netMirror = this client only shows the animals of the host; extraTargets = other players (host only)
+  A.netMirror = false; A.extraTargets = null;
+  function nearestTarget(a, list){
+    var best = null, bd = 1e9;
+    for (var i = 0; i < list.length; i++){ var t = list[i]; if (t.afk && list.length > 1) continue; var d = Math.hypot(t.pos.x - a.x, t.pos.z - a.z); if (d < bd){ bd = d; best = t; } }
+    return best || list[0];
+  }
   A.update = function(dt, player, night, q){
-    var g = LZ.world.g, px = player.pos.x, pz = player.pos.z, i;
+    var g = LZ.world.g, i;
+    if (A.netMirror){ mirrorUpdate(dt, player, night, q, g); birds(dt, player, night, q, g); return; }
+    var targets = A.extraTargets && A.extraTargets.length ? [player].concat(A.extraTargets) : [player];
+    player.afk = !!(LZ.game && LZ.game.mp && LZ.game.state !== 'play');
+    var center = targets.length > 1 ? targets[Math.floor(Math.random() * targets.length)] : player;
+    if (center.afk && targets.length > 1) center = player;
+    var px = center.pos.x, pz = center.pos.z;
     A.timer -= dt;
     if (A.timer <= 0){
       A.timer = 2.5;
@@ -155,10 +172,14 @@
           A.spawnGroup(type, best[0], best[1], n); counts[type] += n;
         }
       }
-      for (i = A.list.length - 1; i >= 0; i--){ var a0 = A.list[i]; if (Math.hypot(a0.x - px, a0.z - pz) > 150 || (a0.dead && a0.t > 400)) A.remove(a0); }
+      for (i = A.list.length - 1; i >= 0; i--){ var a0 = A.list[i], far0 = targets.every(function(t){ return Math.hypot(a0.x - t.pos.x, a0.z - t.pos.z) > 150; }); if (far0 || (a0.dead && a0.t > 400)) A.remove(a0); }
     }
-    for (i = 0; i < A.list.length; i++) think(A.list[i], dt, player, night, g, q);
-    // birds flock
+    for (i = 0; i < A.list.length; i++) think(A.list[i], dt, targets.length > 1 ? nearestTarget(A.list[i], targets) : player, night, g, q, player);
+    birds(dt, player, night, q, g);
+  };
+  function birds(dt, player, night, q, g){
+    var px = player.pos.x, pz = player.pos.z, i;
+    // birds flock (cosmetic, local to each player)
     var f = A.flock; if (!f) return; f.t -= dt;
     var fd = Math.hypot(f.x - px, f.z - pz);
     if (f.state === 'fly'){
@@ -182,7 +203,7 @@
       m.visible = Math.hypot(m.position.x - px, m.position.z - pz) < q.view;
     }
     A.time = (A.time || 0) + dt;
-  };
+  }
   function pickWander(a, g, far){
     var hx = a.x, hz = a.z, r = far ? 25 : 14;
     if (a.home && Math.hypot(a.x - a.home.x, a.z - a.home.z) > a.home.r + 10){ hx = a.home.x; hz = a.home.z; r = a.home.r * 0.6; }
@@ -209,12 +230,14 @@
       else { setState(a, 'wander', 14); pickWander(a, g, true); }
     }
   }
-  function think(a, dt, player, night, g, q){
+  function think(a, dt, player, night, g, q, viewer){
     var px = player.pos.x, pz = player.pos.z, dx = px - a.x, dz = pz - a.z, d = Math.hypot(dx, dz), def = a.def;
     a.t += dt;
-    var showFar = d > 45;
-    a.far.visible = showFar && d < LZ.game.q.view; a.g.visible = !showFar && d < LZ.game.q.view;
-    a.sh.visible = !a.dead && (q.shadow || 0) > 0 && d < 40;
+    viewer = viewer || player;
+    var vd = viewer === player ? d : Math.hypot(viewer.pos.x - a.x, viewer.pos.z - a.z); // what this screen shows
+    var showFar = vd > 45;
+    a.far.visible = showFar && vd < LZ.game.q.view; a.g.visible = !showFar && vd < LZ.game.q.view;
+    a.sh.visible = !a.dead && (q.shadow || 0) > 0 && vd < 40;
     if (a.dead) return;
     a.hit = Math.max(0, a.hit - dt); a.st -= dt;
     var target = 0, ang = a.yaw, toP = Math.atan2(dz, dx), lookP = false, headDown = 0, lie = 0, sprint = false;
@@ -301,7 +324,11 @@
     var pdx = a.x - px, pdz = a.z - pz, pd = Math.hypot(pdx, pdz);
     if (pd < 1.1 && pd > 0.001 && !player.dead){ a.x = px + pdx / pd * 1.1; a.z = pz + pdz / pd * 1.1; }
     a.y = g.h(a.x, a.z);
-    // ---- animation ----
+    animate(a, dt, g, vd, night, lie, headDown, lookP, toP);
+  }
+  // animation and sounds (shared by the AI on the host and by the mirrored animals of the other players)
+  function animate(a, dt, g, d, night, lie, headDown, lookP, toP){
+    var def = a.def;
     var M = A.models[a.type], spd = Math.abs(a.speed);
     a.lie += (lie - a.lie) * Math.min(1, dt * 1.5);
     a.headDown += (headDown - a.headDown) * Math.min(1, dt * 3);
@@ -352,20 +379,74 @@
       best = a; bd = d;
     });
     if (!best) return false;
-    best.hp -= dmg; best.hit = 2; LZ.audio.sfx(best.type === 'rabbit' ? 'squeak' : 'animalhit', best.x, best.y + 0.8, best.z);
-    if (best.type === 'wolf' && best.hp > 0){ if (LZ.game && LZ.game.night) setState(best, 'chase', 99); else setState(best, 'flee', 6); }
-    if (best.hp <= 0){
-      best.dead = true; best.t = 0; best.state = 'dead';
-      best.far.visible = false; best.g.visible = true;
-      var side = Math.random() < 0.5 ? 1 : -1;
-      best.g.rotation.set(Math.PI / 2 * side, -best.yaw, 0);
-      best.g.position.y = best.y + (best.type === 'rabbit' ? 0.12 : (best.type === 'wolf' ? 0.2 : 0.28)) * best.size;
-      best.legs.forEach(function(l, i){ l.rotation.z = (i < 2 ? 0.3 : -0.3); });
-      best.head.rotation.set(0, 0, 0.2); best.sh.visible = false;
-      LZ.ui.notify(null, best.def.name + ': добыча. Нажмите E, чтобы освежевать', 'info');
+    if (A.netMirror && LZ.Net){
+      // multiplayer (not the host): the host owns the animal; the hit is sent to it and the result comes back
+      LZ.audio.sfx(best.type === 'rabbit' ? 'squeak' : 'animalhit', best.x, best.y + 0.8, best.z); best.hit = 2;
+      LZ.Net.request('an_hit', { nid: best.nid, dmg: dmg }, function(){});
+      return true;
     }
+    LZ.audio.sfx(best.type === 'rabbit' ? 'squeak' : 'animalhit', best.x, best.y + 0.8, best.z);
+    if (A.applyHit(best, dmg)) LZ.ui.notify(null, best.def.name + ': добыча. Нажмите E, чтобы освежевать', 'info');
     return true;
   };
+  // damage to one animal; returns true when it dies (used by the local hit and, in multiplayer, by the host for other players' hits)
+  A.applyHit = function(best, dmg){
+    if (best.dead) return false;
+    best.hp -= dmg; best.hit = 2;
+    if (best.type === 'wolf' && best.hp > 0){ if (LZ.game && LZ.game.night) setState(best, 'chase', 99); else setState(best, 'flee', 6); }
+    if (best.hp <= 0){ A.killPose(best); return true; }
+    return false;
+  };
+  A.killPose = function(best){
+    best.dead = true; best.t = 0; best.state = 'dead';
+    best.far.visible = false; best.g.visible = true;
+    var side = Math.random() < 0.5 ? 1 : -1;
+    best.g.rotation.set(Math.PI / 2 * side, -best.yaw, 0);
+    best.g.position.y = best.y + (best.type === 'rabbit' ? 0.12 : (best.type === 'wolf' ? 0.2 : 0.28)) * best.size;
+    best.legs.forEach(function(l, i){ l.rotation.z = (i < 2 ? 0.3 : -0.3); });
+    best.head.rotation.set(0, 0, 0.2); best.sh.visible = false;
+  };
+  // ---------- multiplayer: compact snapshot from the host (about 4 per second) and its mirror on the other clients ----------
+  var TYPES = ['deer', 'wolf', 'rabbit'], STATES = ['wander', 'graze', 'idle', 'rest', 'sniff', 'flee', 'alert', 'chase', 'stalk', 'warn', 'dead'];
+  A.netSnapshot = function(){
+    return A.list.map(function(a){
+      return [a.nid, TYPES.indexOf(a.type), Math.round(a.x * 10) / 10, Math.round(a.z * 10) / 10, Math.round(a.yaw * 100) / 100, Math.round(a.speed * 100) / 100,
+        Math.max(0, STATES.indexOf(a.state)), a.dead ? 1 : 0, Math.round(a.size * 100) / 100, a.male ? 1 : 0, Math.round(a.hp)];
+    });
+  };
+  A.netApply = function(list){
+    var seen = {}, byId = {}, i;
+    for (i = 0; i < A.list.length; i++) byId[A.list[i].nid] = A.list[i];
+    for (i = 0; i < list.length && i < 60; i++){
+      var e = list[i]; if (!e || typeof e[0] !== 'string') continue;
+      var type = TYPES[e[1]]; if (!type || typeof e[2] !== 'number' || typeof e[3] !== 'number') continue;
+      seen[e[0]] = 1;
+      var a = byId[e[0]];
+      if (!a){ a = A.spawn(type, e[2], e[3], null, { nid: e[0], size: e[8] || 1, male: !!e[9] }); a.yaw = e[4]; }
+      a.nx = e[2]; a.nz = e[3]; a.nyaw = e[4]; a.nspeed = e[5]; a.state = STATES[e[6]] || 'idle'; a.hp = e[10];
+      if (e[7] && !a.dead){ a.x = e[2]; a.z = e[3]; a.y = LZ.world.g.h(a.x, a.z); a.yaw = e[4]; A.killPose(a); }
+      a.netT = 0;
+    }
+    for (i = A.list.length - 1; i >= 0; i--) if (!seen[A.list[i].nid]) A.remove(A.list[i]);
+  };
+  function mirrorUpdate(dt, viewer, night, q, g){
+    for (var i = 0; i < A.list.length; i++){
+      var a = A.list[i], vd = Math.hypot(viewer.pos.x - a.x, viewer.pos.z - a.z), showFar = vd > 45;
+      a.far.visible = showFar && vd < LZ.game.q.view; a.g.visible = !showFar && vd < LZ.game.q.view;
+      a.sh.visible = !a.dead && (q.shadow || 0) > 0 && vd < 40;
+      a.t += dt; a.hit = Math.max(0, (a.hit || 0) - dt);
+      if (a.dead || a.nx === undefined) continue;
+      // smooth towards the host's position and keep moving a little between snapshots
+      a.netT = (a.netT || 0) + dt;
+      var lead = Math.min(a.netT, 0.3) * (a.nspeed || 0), tx = a.nx + Math.cos(a.nyaw) * lead, tz = a.nz + Math.sin(a.nyaw) * lead;
+      if (Math.hypot(tx - a.x, tz - a.z) > 12){ a.x = tx; a.z = tz; } else { var k = Math.min(1, dt * 6); a.x += (tx - a.x) * k; a.z += (tz - a.z) * k; }
+      a.yaw += U.angDiff(a.yaw, a.nyaw) * Math.min(1, dt * 6);
+      a.speed += ((a.nspeed || 0) - a.speed) * Math.min(1, dt * 5);
+      a.y = g.h(a.x, a.z);
+      var st = a.state, hd = st === 'graze' ? (a.type === 'rabbit' ? 0.6 : 1) : (st === 'sniff' ? 0.8 : (st === 'stalk' ? 0.35 : (st === 'warn' ? 0.25 : 0)));
+      animate(a, dt, g, vd, night, st === 'rest' ? 1 : 0, hd, false, 0);
+    }
+  }
   A.nearestCarcass = function(x, z, rad){
     var best = null, bd = rad;
     A.list.forEach(function(a){ if (!a.dead) return; var d = Math.hypot(a.x - x, a.z - z); if (d < bd){ bd = d; best = a; } });

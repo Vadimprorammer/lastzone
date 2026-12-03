@@ -1,8 +1,9 @@
-/* LAST ZONE - game core: boot, loop, day/night, interaction, combat, saving, settings */
+/* LAST ZONE - game core: boot, loop, day/night, interaction, combat, saving, settings
+   Multiplayer (Alpha 3.2): the same game runs in a cloud world when game.mp is true; see the "multiplayer adapter" section. */
 'use strict';
 (function(){
   var T = THREE, U = LZ, $ = function(id){ return document.getElementById(id); };
-  var SAVE_KEY = 'lastzone_save_v1', SET_KEY = 'lastzone_settings_v1', SEED = 1337;
+  var SAVE_KEY = 'lastzone_save_v1', SET_KEY = 'lastzone_settings_v1', SEED = 1337, BOOT_SEED = 1337;
   // each preset also sets the detailed graphics options below (they can then be changed one by one)
   var QUALITY = {
     verylow: { name: 'Very Low', view: 85, lod: 22, small: 22, grass: false, animals: 1, scale: 0.5, cap: 30, light: 0, shadow: 0, veg: 0.4, fog: 0, filter: 0 },
@@ -12,7 +13,7 @@
   var DEFAULTS = { quality: 'low', scale: 0.6, sens: 1, invert: false, ps1: 1, vol: 0.8, fps: false, touch: 'auto', bob: true, smooth: true, bright: 1, cap: 60, dayLen: 24, fov: 85,
     view: 125, light: 1, shadow: 1, veg: 1, fog: 1, filter: 0 };
   var LIGHTS_N = [1, 2, 4]; // point lights per lighting quality
-  var game = LZ.game = { state: 'boot', T: 8, sel: 0, dirty: false, removed: {}, rstate: {}, looted: {}, salvaged: {}, discovered: {}, spawn: { x: 0, z: 0, bed: false }, stats: { crafted: 0, kills: 0 }, weather: 'clear', weatherT: 0 };
+  var game = LZ.game = { state: 'boot', T: 8, sel: 0, dirty: false, removed: {}, rstate: {}, looted: {}, salvaged: {}, discovered: {}, spawn: { x: 0, z: 0, bed: false }, stats: { crafted: 0, kills: 0 }, weather: 'clear', weatherT: 0, mp: false, mpHost: false };
   var renderer, scene, cam, vmScene, vmCam, frustum = new T.Frustum(), projM = new T.Matrix4();
   var settings;
 
@@ -138,6 +139,7 @@
   // ---------- menus ----------
   function hasSave(){ try { return !!localStorage.getItem(SAVE_KEY); } catch (e){ return false; } }
   function showMenu(){
+    if (game.mp) mpExit();
     game.state = 'menu'; LZ.input.unlock();
     ['hud', 'pausePanel', 'deathPanel', 'settingsPanel', 'creditsPanel'].forEach(function(p){ LZ.ui.show(p, false); });
     LZ.ui.closeAll(true); LZ.Build.cancel();
@@ -151,6 +153,8 @@
     $('btnNew').onclick = function(){ LZ.audio.init(); if (hasSave() && !confirm('Начать новую игру? Текущее сохранение будет перезаписано.')) return; newGame(); };
     $('btnContinue').onclick = function(){ LZ.audio.init(); var d = readSave(); if (d) startGame(d); };
     $('btnSettings').onclick = function(){ LZ.audio.init(); openSettings('menu'); };
+    // multiplayer: separate mode with its own cloud saves (single player and lastzone_save_v1 are never touched)
+    $('btnMulti').onclick = function(){ LZ.audio.init(); if (LZ.mpui) LZ.mpui.open(); };
     $('btnGuide').onclick = function(){ LZ.audio.init(); openGuide('menu'); };
     $('pGuide').onclick = function(){ openGuide('pause'); };
     $('guideClose').onclick = closeGuide;
@@ -282,7 +286,9 @@
   function tryFullscreen(){ var d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen; if (f && !document.fullscreenElement){ try { var p = f.call(d); if (p && p.catch) p.catch(function(){}); } catch (e){} } }
   function readSave(){ try { var d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && d.v === 1 || d.v === 2 ? d : null; } catch (e){ return null; } }
   function save(notify){
-    if (game.state !== 'play' && game.state !== 'pause') return;
+    if (game.state !== 'play' && game.state !== 'pause' && !(game.mp && game.state === 'dead')) return;
+    // a multiplayer world is saved to the cloud only (shared world + personal state, with revisions)
+    if (game.mp){ if (LZ.Net) LZ.Net.saveAll(!!notify); game.dirty = false; game.saveT = 0; return; }
     var p = game.player;
     var d = { v: 2, wv: game.gen.v, av: game.gen.avoid || [], seed: SEED, T: game.T, sel: game.sel, p: { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), yaw: p.yaw, pitch: p.pitch, crouch: p.crouch },
       stats: p.stats, inv: game.inv.slots, structs: LZ.Build.serialize(), removed: game.removed, rstate: game.rstate, looted: game.looted, salvaged: game.salvaged, discovered: game.discovered, spawn: game.spawn, gs: game.stats, ex: LZ.Explore ? LZ.Explore.serialize() : undefined, time: Date.now() };
@@ -298,7 +304,7 @@
     // places added in 3.1 keep clear of what the player built before the update (fixed once, then stored in the save)
     var av = d.av || (wv === 1 ? (d.structs || []).map(function(s){ return [Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10]; }) : []);
     LZ.genAvoid = av;
-    if ((d.seed && d.seed !== SEED) || game.gen.v !== wv || JSON.stringify(game.gen.avoid || []) !== JSON.stringify(av)){ rebuildWorld(d.seed || SEED, wv); }
+    if ((d.seed || BOOT_SEED) !== SEED || game.gen.v !== wv || JSON.stringify(game.gen.avoid || []) !== JSON.stringify(av)){ rebuildWorld(d.seed || BOOT_SEED, wv); } // saves without a seed were made on the default island
     LZ.genAvoid = null;
     var g = game.gen, p = game.player;
     game.T = d.T || 8; game.sel = d.sel || 0; game.inv = new LZ.Inv(30); game.inv.load(d.inv);
@@ -347,6 +353,7 @@
     game.state = 'dead'; LZ.input.unlock(); LZ.ui.closeAll(true); LZ.Build.cancel();
     $('deathWhy').textContent = 'Причина: ' + (why || 'неизвестно') + ' · Прожито дней: ' + game.day();
     LZ.ui.show('deathPanel', true);
+    if (game.mp) save(false);
   };
   function respawn(){
     var p = game.player, s = game.spawn;
@@ -492,7 +499,7 @@
     // weather cycle: timed in real seconds (was per rendered frame, so weather and fog flipped every few seconds)
     game.weatherT = (game.weatherT || 0) + (dt || 0);
     if (!game._wNext) game._wNext = 180 + Math.random() * 240;
-    if (game.weatherT > game._wNext){
+    if (game.weatherT > game._wNext && !(game.mp && !game.mpHost)){ // multiplayer: the host rolls the weather for everybody
       game.weatherT = 0; game._wNext = 180 + Math.random() * 300;
       var roll = Math.random();
       game.weather = roll < 0.55 ? 'clear' : (roll < 0.75 ? 'fog' : (roll < 0.9 ? 'rain' : 'storm'));
@@ -726,8 +733,19 @@
     } else if (tg.kind === 'car' || tg.kind === 'crate'){ if (tg.kind === 'car' && (gathering.n = (gathering.n || 0) + 1) % 3 === 1) LZ.audio.sfx('metal', tg.ref.x, tg.ref.y + 0.8, tg.ref.z); else if (tg.kind === 'crate' && tg.ref.kind !== 'note') LZ.audio.sfx('rustle', tg.ref.x, tg.ref.y + 0.5, tg.ref.z); game.burst(tg.ref.x, tg.ref.y + 0.8, tg.ref.z, 0x8a6a4a, 2, 1.5, 2); }
     else if (tg.kind === 'carcass'){ game.burst(tg.ref.x, tg.ref.y + 0.3, tg.ref.z, 0x8a2020, 2, 1, 1.5); }
   }
-  function finishGather(tg){
+  function finishGather(tg, granted){
     var p = game.player;
+    // multiplayer: things that can be taken only once are confirmed by the host first (both players never get the same loot)
+    if (game.mp && !granted){
+      var rq = mpGatherRequest(tg);
+      if (rq){
+        LZ.Net.request(rq[0], rq[1], function(ok, why){
+          if (!ok){ mpDenied(why); return; }
+          if (rq[2]) rq[2](); else finishGather(tg, true);
+        });
+        return;
+      }
+    }
     if (tg.kind === 'res'){
       var r = tg.ref;
       switch (r.type){
@@ -887,11 +905,16 @@
       var r = tg.ref, hx = cam.position.x + _dir.x * Math.min(tg.d, 1.8), hy = cam.position.y + _dir.y * Math.min(tg.d, 1.8), hz = cam.position.z + _dir.z * Math.min(tg.d, 1.8);
       if (LZ.isTree(r.type)){
         if (kind !== 'axe'){ LZ.audio.sfx('thud', r.x, r.y + 1, r.z); shakeRes(r, 0.015); LZ.ui.notify(null, 'Без топора дерево не срубить. Создайте каменный топор (Крафт)', 'warn'); return; }
-        var s = rs(r); s.hp = Math.max(0, s.hp - tl.chop); game.dirty = true;
+        if (game.mp){
+          // the host counts the strikes of every player on the same tree; the one who fells it gets the wood
+          LZ.Net.request('tree_hit', { id: r.id, chop: tl.chop }, function(ok, why){ if (!ok && why !== 'taken') mpDenied(why); });
+        } else {
+          var s = rs(r); s.hp = Math.max(0, s.hp - tl.chop); game.dirty = true;
+        }
         LZ.audio.sfx('chop', r.x, r.y + 1.2, r.z); wear(it, 1); game.shake = 0.018;
         shakeRes(r, 0.05 + 0.02 * tl.chop);
         game.burst(hx, hy, hz, 0xc8a070, 6, 3, 2.5); game.burst(r.x, r.y + 3.5 * r.s, r.z, r.type === 'oak' ? 0x55723a : (r.type === 'birch' ? 0x7c9c4a : 0x3a5a34), r.type === 'deadtree' ? 0 : 4, 2, 0.5, 2);
-        if (s.hp <= 0) fellTree(r);
+        if (!game.mp && s.hp <= 0) fellTree(r);
         return;
       }
       if (r.type === 'boulder'){
@@ -899,15 +922,23 @@
         if (kind !== 'axe'){ LZ.audio.sfx('thud', r.x, r.y + 0.5, r.z); LZ.ui.notify(null, 'Нужен топор, чтобы отколоть камень', 'warn'); return; }
         LZ.audio.sfx('stonehit', r.x, r.y + 0.5, r.z); game.shake = 0.015;
         game.burst(hx, hy, hz, 0x9a978e, 6, 3, 2.5); game.burst(hx, hy, hz, 0xffe0a0, 2, 4, 2);
-        if (sb.ch > 0){ wear(it, 2); sb.ch--; give('stone', 1); if (sb.ch === 0){ sb.t = game.T + RES.boulder.regrow; LZ.ui.notify(null, 'Валун исчерпан. Камень здесь появится нескоро', 'info'); } game.dirty = true; }
+        if (game.mp){
+          LZ.Net.request('chip', { id: r.id }, function(ok, why, ev){
+            if (!ok){ if (why === 'empty') LZ.ui.notify(null, 'С этого валуна больше ничего не отколоть', 'warn'); else mpDenied(why); return; }
+            wear(it, 2); give('stone', 1);
+            if (ev && ev.s && ev.s.ch === 0) LZ.ui.notify(null, 'Валун исчерпан. Камень здесь появится нескоро', 'info');
+          });
+        }
+        else if (sb.ch > 0){ wear(it, 2); sb.ch--; give('stone', 1); if (sb.ch === 0){ sb.t = game.T + RES.boulder.regrow; LZ.ui.notify(null, 'Валун исчерпан. Камень здесь появится нескоро', 'info'); } game.dirty = true; }
         else LZ.ui.notify(null, 'С этого валуна больше ничего не отколоть', 'warn');
         return;
       }
     }
   }
   var falling = [];
-  function fellTree(r){
+  function fellTree(r, mine){
     var p = game.player;
+    r.fellMine = mine !== false; // in multiplayer only the player who felled the tree takes the wood
     r.tilt = 0; r.fallT = 0.001; r.fallDir = Math.atan2(r.z - p.pos.z, r.x - p.pos.x) - Math.PI / 2; // falls away from the player
     if (r.col) LZ.Col.remove(r.col);
     falling.push(r); LZ.audio.sfx('treefall', r.x, r.y + 2, r.z);
@@ -921,29 +952,38 @@
         var tx = r.x + Math.cos(r.fallDir + Math.PI / 2) * 3 * r.s, tz = r.z + Math.sin(r.fallDir + Math.PI / 2) * 3 * r.s;
         game.burst(r.x, r.y + 0.5, r.z, 0x8a7a60, 10, 4, 1.5); game.burst(tx, r.y + 1, tz, r.type === 'oak' ? 0x55723a : (r.type === 'birch' ? 0x7c9c4a : 0x3a5a34), 12, 5, 2, 4);
         delete r.fallT; r.fallV = 0; falling.splice(i, 1); removeRes(r); delete game.rstate[r.id];
-        if (r.type === 'deadtree'){ give('wood', rnd(1, 2)); give('stick', rnd(2, 3)); }
+        if (r.fellMine === false){ /* felled by another player */ }
+        else if (r.type === 'deadtree'){ give('wood', rnd(1, 2)); give('stick', rnd(2, 3)); }
         else { give('wood', r.type === 'oak' ? rnd(5, 6) : rnd(3, 4)); give('stick', rnd(1, 2)); give('leaves', rnd(2, 3)); }
+        r.fellMine = undefined;
         LZ.audio.sfx('treeland', r.x, r.y, r.z); game.shake = 0.02;
       } else LZ.world.refreshRes(r);
     }
   }
   function respawnTick(){
     var g = game.gen, p = game.player;
+    // multiplayer: only the host decides what grows back, everybody else receives a "regrow" event
+    if (game.mp && !game.mpHost) return;
+    var others = game.mp && LZ.Avatars ? LZ.Avatars.positions() : [], grown = [], cleared = [];
     for (var id in game.removed){
       if (game.T >= game.removed[id]){
         var r = g.res[id];
         if (!r || r.blocked){ delete game.removed[id]; continue; }
         if (Math.hypot(r.x - p.pos.x, r.z - p.pos.z) < 40) continue; // never regrow in front of the player
+        if (others.some(function(o){ return Math.hypot(r.x - o[0], r.z - o[1]) < 40; })) continue; // nor in front of a friend
         var blocked = LZ.Build.list.some(function(s){ return Math.hypot(s.x - r.x, s.z - r.z) < 2.5; });
         if (blocked) continue;
+        if (game.mp){ grown.push(id); continue; }
         delete game.removed[id]; delete game.rstate[id]; LZ.world.setResAlive(r, true);
       }
     }
-    for (var k in game.rstate){ var s = game.rstate[k]; if (s.t && game.T >= s.t) delete game.rstate[k]; }
+    for (var k in game.rstate){ var s = game.rstate[k]; if (s.t && game.T >= s.t){ if (game.mp) cleared.push(k); else delete game.rstate[k]; } }
+    if (game.mp && (grown.length || cleared.length)) LZ.Net.hostEvent('regrow', { ids: grown.slice(0, 200), rs: cleared.slice(0, 200) });
   }
 
   game.structAction = function(s, a){
     var inv = game.inv, p = game.player, ui = LZ.ui;
+    if (game.mp && mpStructAction(s, a)) return;
     if (a === 'stick' || a === 'wood'){
       if (!inv.count(a)){ ui.notify(null, 'Нет: ' + LZ.ITEMS[a].n, 'warn'); return; }
       inv.remove(a, 1); var was = s.fuel > 0; s.fuel = Math.min(600, s.fuel + (a === 'stick' ? 60 : 150)); LZ.audio.sfx('ignite', s.x, s.y, s.z);
@@ -961,13 +1001,16 @@
       if (a === 'sleep') add = hour >= 7 ? (24 - hour) + 7 : 7 - hour;
       var def = LZ.Build.DEFS[s.type];
       ui.closeAll(true); LZ.audio.sfx('sleep');
+      // multiplayer: the shared clock is skipped only when nobody else is in the world
+      var skipTime = !game.mp || (game.mpHost && LZ.Net.othersOnline() === 0);
       ui.fade(a === 'sleep' ? 'Вы спите...' : 'Отдых...', function(){
-        game.T += add; var st = p.stats;
+        if (skipTime) game.T += add; else ui.notify(null, 'В мире есть другие игроки — время суток не пропускается', 'info');
+        var st = p.stats;
         st.energy = Math.min(100, st.energy + (a === 'sleep' ? def.sleep : add * 8));
         st.food = Math.max(0, st.food - add * 1.6); st.water = Math.max(0, st.water - add * 2.2); st.stam = 100; st.temp = 36.6;
         if (st.food > 20 && st.water > 20) st.hp = Math.min(100, st.hp + add * 3);
         game.spawn = { x: s.x, z: s.z, bed: true }; ui.notify(null, 'Точка возрождения установлена', 'info');
-        LZ.Build.list.forEach(function(f){ if (f.type === 'campfire') f.fuel = Math.max(0, f.fuel - add * 60); });
+        if (skipTime) LZ.Build.list.forEach(function(f){ if (f.type === 'campfire') f.fuel = Math.max(0, f.fuel - add * 60); });
         respawnTick(); save(false); if (game.state === 'play') LZ.input.lock();
       });
       return;
@@ -1048,6 +1091,356 @@
     LZ.audio.update(dt, cam, aEnv);
   }
 
+
+  // ---------- multiplayer adapter ----------
+  // The shared world (resources, crates, cars, structures, doors, chests, fires, finds, discoveries, time, weather) is changed
+  // only through host-validated events; the personal state (position, stats, inventory, bed spawn) stays with each player.
+  var DENY = { taken: 'Кто-то уже забрал это', empty: 'Здесь больше ничего нет', busy: 'Этим сейчас пользуется другой игрок', not_empty: 'Сначала опустошите сундук',
+    door_open: 'Сначала дайте двери закрыться', gone: 'Этой постройки уже нет', nohost: 'Нет связи с хостом мира — действие не выполнено', timeout: 'Хост мира не ответил — действие не выполнено',
+    offline: 'Нет соединения — действие не выполнено', miss: '', dup: '' };
+  function mpDenied(why){ var m = DENY[why]; if (m === '') return; LZ.ui.notify(null, m || 'Действие отклонено', 'warn'); }
+  function isNum(v){ return typeof v === 'number' && isFinite(v); }
+  function findStruct(id){ if (!id) return null; for (var i = 0; i < LZ.Build.list.length; i++) if (LZ.Build.list[i].id === id) return LZ.Build.list[i]; return null; }
+  function findAnimal(nid){ for (var i = 0; i < LZ.Animals.list.length; i++) if (LZ.Animals.list[i].nid === nid) return LZ.Animals.list[i]; return null; }
+  function findCar(id){ var cs = game.gen.cars || []; for (var i = 0; i < cs.length; i++) if (cs[i].id === id) return cs[i]; return null; }
+  function rsPeek(r){ var s = game.rstate[r.id], d = RES[r.type] || {}; return s ? { hp: s.hp, tw: s.tw, ch: s.ch, t: s.t } : { hp: d.hp || 0, tw: d.tw || 0, ch: d.ch || 0 }; }
+  function goodId(v){ return typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v); }
+  function goodSlots(sl){
+    if (!Array.isArray(sl) || sl.length > 20) return null;
+    return sl.map(function(it){ return it && LZ.ITEMS[it.id] && isNum(it.n) && it.n > 0 && it.n <= 999 ? { id: it.id, n: Math.floor(it.n), d: isNum(it.d) ? it.d : undefined } : null; });
+  }
+  function mpGatherRequest(tg){
+    var r = tg.ref;
+    if (tg.kind === 'res'){
+      if (LZ.isTree(r.type)){
+        if (!(rsPeek(r).tw > 0)) return null; // the original message about broken branches
+        return ['twig', { id: r.id }, function(){ give('stick', 1); if (r.type !== 'deadtree') give('leaves', 1); LZ.audio.sfx('pickup', r.x, r.y + 2, r.z); }];
+      }
+      if (r.type === 'boulder') return null;
+      return ['res_take', { id: r.id }];
+    }
+    if (tg.kind === 'crate') return ['crate', { id: r.id }];
+    if (tg.kind === 'car') return ['car', { id: r.id }];
+    if (tg.kind === 'carcass') return r.nid ? ['carcass', { nid: r.nid }] : null;
+    if (tg.kind === 'find') return r.id ? ['find_take', { fid: r.id }] : null;
+    return null;
+  }
+  function mpStructAction(s, a){
+    var inv = game.inv, p = game.player, ui = LZ.ui, N = LZ.Net;
+    if (a === 'stick' || a === 'wood'){
+      if (!inv.count(a)){ ui.notify(null, 'Нет: ' + LZ.ITEMS[a].n, 'warn'); return true; }
+      var add = a === 'stick' ? 60 : 150, was = s.fuel > 0;
+      N.request('fuel', { sid: s.id, add: add }, function(ok, why){
+        if (!ok){ mpDenied(why); return; }
+        inv.remove(a, 1); LZ.audio.sfx('ignite', s.x, s.y, s.z);
+        if (!was) ui.notify('kit_campfire', 'Костёр розпалено');
+        ui.refreshInv(); if (ui.open === 'struct' && ui.structRef === s) ui.renderStruct(); game.dirty = true;
+      });
+      return true;
+    }
+    if (a === 'take'){
+      if (s.inv && s.inv.slots.some(function(x){ return x; })){ ui.notify(null, 'Сначала опустошите сундук', 'warn'); return true; }
+      var kit = LZ.Build.DEFS[s.type].kit;
+      if (inv.firstFree() < 0 && !inv.slots.some(function(x){ return x && x.id === kit && x.n < (LZ.ITEMS[kit].stack || 1); })){ ui.notify(null, 'Инвентарь полон', 'warn'); return true; }
+      N.request('struct_rm', { sid: s.id }, function(ok, why){
+        if (!ok){ mpDenied(why); return; }
+        if (inv.add(kit, 1) > 0) ui.notify(null, 'Инвентарь полон', 'warn');
+        ui.notify(kit, 'Разобрано: ' + LZ.ITEMS[kit].n); ui.closeAll(); ui.refreshInv(); game.dirty = true;
+      });
+      return true;
+    }
+    if (a === 'toggle_latch'){
+      if (!s.latch){ ui.notify(null, 'На двери нет засова', 'warn'); return true; }
+      if (!s.latched && !LZ.Build.doorClosed(s)){ ui.notify(null, 'Сначала дайте двери закрыться', 'warn'); return true; }
+      N.request('latch', { sid: s.id, v: !s.latched }, function(ok, why, ev){
+        if (!ok){ mpDenied(why); return; }
+        ui.notify(null, ev && ev.v ? 'Засов закрыт' : 'Засов открыт', 'info'); if (ui.open === 'struct' && ui.structRef === s) ui.renderStruct();
+      });
+      return true;
+    }
+    if (a === 'make_doorway' || a === 'make_window'){
+      var nt = a === 'make_doorway' ? 'doorframe' : 'window', nid = LZ.Build.newId();
+      N.request('struct_replace', { sid: s.id, nt: nt, nid: nid }, function(ok, why){
+        if (!ok){ mpDenied(why); return; }
+        var ns = findStruct(nid); if (!ns) return;
+        LZ.audio.sfx('build', ns.x, ns.y, ns.z);
+        ui.notify(null, a === 'make_doorway' ? 'Дверной проём готов. В него можно установить дверь' : 'Оконный проём готов', 'info');
+        ui.openStruct(ns); game.dirty = true;
+      });
+      return true;
+    }
+    if (a === 'insert_door'){
+      if (LZ.Build.doorIn(s)) return true;
+      if (!inv.count('kit_door')){ ui.notify(null, 'Нужна деревянная дверь (крафт у верстака)', 'warn'); return true; }
+      var did = LZ.Build.newId();
+      N.request('door_insert', { fid: s.id, nid: did }, function(ok, why){
+        if (!ok){ mpDenied(why); return; }
+        inv.remove('kit_door', 1); var nd = findStruct(did);
+        if (nd) LZ.audio.sfx('build', nd.x, nd.y, nd.z); ui.notify('kit_door', 'Дверь установлена в проём');
+        ui.refreshInv(); if (ui.open === 'struct') ui.renderStruct(); game.dirty = true;
+      });
+      return true;
+    }
+    if (a === 'install_latch'){
+      if (s.latch){ ui.notify(null, 'Засов уже установлен', 'warn'); return true; }
+      if (!inv.count('stick')){ ui.notify(null, 'Нужна палка в инвентаре', 'warn'); return true; }
+      var c = Math.cos(s.rot), sn = Math.sin(s.rot), side = ((p.pos.x - s.x) * sn + (p.pos.z - s.z) * c) >= 0 ? 1 : -1;
+      N.request('latch_install', { sid: s.id, side: side }, function(ok, why){
+        if (!ok){ mpDenied(why); return; }
+        inv.remove('stick', 1); LZ.audio.sfx('build', s.x, s.y, s.z); ui.notify('stick', 'Засов установлен из палки');
+        ui.refreshInv(); if (ui.open === 'struct') ui.renderStruct(); game.dirty = true;
+      });
+      return true;
+    }
+    return false;
+  }
+  // structures placed by this player are announced to the host (they already exist here)
+  game.mpStructPlaced = function(s){ if (!game.mp) return; LZ.Net.request('struct_add', { s: LZ.Build.serializeOne(s) }, function(ok, why){ if (!ok && why !== 'dup') mpDenied(why); }); };
+  game.mpEnter = function(w, ws, ps, role){
+    ws = ws || {};
+    var wv = +w.world_version || LZ.WORLD_VERSION, av = Array.isArray(ws.av) ? ws.av : [], seed = +w.seed;
+    LZ.genAvoid = av;
+    if (seed !== SEED || !game.gen || game.gen.v !== wv || JSON.stringify(game.gen.avoid || []) !== JSON.stringify(av)) rebuildWorld(seed, wv);
+    LZ.genAvoid = null;
+    var g = game.gen, fresh = !ps || !ps.p || !isNum(ps.p.x);
+    game.mp = true; game.mpHost = false;
+    game.mpWorld = { id: w.id, name: w.name, role: role, owner: w.owner_id };
+    game.mpDel = ws.del || {}; game.mpLocks = {}; game.mpTaken = (ws.ex && ws.ex.taken) || {};
+    if (LZ.Animals) LZ.Animals.netMirror = true; // until the host is known
+    var off = fresh ? (Math.random() - 0.5) * 3 : 0;
+    var d = { v: 2, wv: wv, av: av, seed: seed, T: isNum(ws.T) ? ws.T : 8, structs: ws.structs || [], removed: ws.removed || {}, rstate: ws.rstate || {},
+      looted: ws.looted || {}, salvaged: ws.salvaged || {}, discovered: ws.discovered || {}, ex: ws.ex,
+      sel: fresh ? 0 : (ps.sel || 0), inv: fresh ? null : ps.inv,
+      stats: fresh ? { hp: 100, food: 85, water: 80, energy: 100, stam: 100, temp: 36.6 } : ps.stats,
+      p: fresh ? { x: g.spawn.x + off, z: g.spawn.z + off, yaw: 0, pitch: 0, crouch: false } : ps.p,
+      spawn: fresh || !ps.spawn ? { x: g.spawn.x, z: g.spawn.z, bed: false } : ps.spawn, gs: fresh ? { crafted: 0, kills: 0 } : ps.gs };
+    warned = {}; gathering = null; pendingHit = null;
+    startGame(d);
+    game.weather = ws.weather || 'clear'; game.weatherT = 0; saveT = 0;
+    if (fresh){ game.inv.add('berries', 3); LZ.ui.refreshInv(); }
+    LZ.ui.notify(null, (fresh ? 'Вы прибыли в мир «' : 'Мир «') + LZ.Net.esc(w.name) + '»' + (fresh ? '' : ' загружен'), 'info');
+  };
+  function mpExit(){
+    if (!game.mp) return;
+    if (LZ.Net) LZ.Net.leave();
+    game.mp = false; game.mpHost = false; game.mpWorld = null; game.mpLocks = {};
+    if (LZ.mpui) LZ.mpui.leftWorld();
+  }
+  game.mpExit = mpExit;
+  game.mpForceMenu = function(){ game.mp = false; game.mpHost = false; game.mpWorld = null; if (LZ.mpui) LZ.mpui.leftWorld(); if (game.state !== 'menu') showMenu(); };
+  game.mpPose = function(){
+    var p = game.player, it = game.inv.slots[game.sel];
+    var f = (p.running ? 2 : 0) | (p.crouch ? 4 : 0) | (!p.onGround && !p.swim ? 8 : 0) | (p.swim ? 16 : 0) | (p.dead ? 32 : 0) | (vm.swingT >= 0 ? 64 : 0) | (game.state !== 'play' ? 128 : 0);
+    return { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), yw: +p.yaw.toFixed(3), pt: +p.pitch.toFixed(2), f: f, h: it ? it.id : '' };
+  };
+  game.mpPlayerState = function(){
+    if (!game.mp || !game.player || !game.gen) return null;
+    var p = game.player, st = {};
+    for (var k in p.stats) st[k] = isNum(p.stats[k]) ? +p.stats[k].toFixed(2) : p.stats[k];
+    return { v: 1, sid: LZ.Net.sessionId, time: Date.now(), p: { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), crouch: !!p.crouch },
+      stats: st, inv: game.inv.slots, sel: game.sel, spawn: game.spawn, gs: game.stats, dead: !!p.dead };
+  };
+  game.mpWorldState = function(){
+    if (!game.mp || !game.gen) return null;
+    var ex = LZ.Explore ? LZ.Explore.serialize() : undefined;
+    if (ex) ex.taken = game.mpTaken || {};
+    return { v: 2, sv: 1, wv: game.gen.v, av: game.gen.avoid || [], seed: SEED, T: +game.T.toFixed(4), structs: LZ.Build.serialize(), removed: game.removed, rstate: game.rstate,
+      looted: game.looted, salvaged: game.salvaged, discovered: game.discovered, ex: ex, weather: game.weather, del: game.mpDel || {},
+      wspawn: { x: +game.gen.spawn.x.toFixed(2), z: +game.gen.spawn.z.toFixed(2) }, time: Date.now() };
+  };
+  // bring the local mirror in line with a world state (after a reconnect, a host change or a save conflict)
+  game.mpReconcile = function(ws){
+    if (!game.mp || !ws) return;
+    var g = game.gen, k;
+    var rem = ws.removed || {};
+    Object.keys(game.removed).forEach(function(id){ if (!(id in rem)){ var r = g.res[id]; delete game.removed[id]; if (r && !r.blocked && r.fallT === undefined) LZ.world.setResAlive(r, true); } });
+    Object.keys(rem).forEach(function(id){ var r = g.res[id]; if (!r || r.blocked) return; if (!(id in game.removed) && r.fallT === undefined) LZ.world.setResAlive(r, false); game.removed[id] = rem[id]; });
+    game.rstate = ws.rstate || {};
+    for (k in (ws.looted || {})) if (!game.looted[k]){ game.looted[k] = 1; var c = g.crates[k]; if (c) LZ.world.setCrateLooted(c); }
+    for (k in (ws.salvaged || {})) game.salvaged[k] = 1;
+    for (k in (ws.discovered || {})) game.discovered[k] = 1;
+    for (k in (ws.del || {})) game.mpDel[k] = ws.del[k];
+    var want = {}; (ws.structs || []).forEach(function(d){ if (d && d.id && LZ.Build.DEFS[d.type] && !game.mpDel[d.id]) want[d.id] = d; });
+    LZ.Build.list.slice().forEach(function(s){
+      var d = want[s.id];
+      if (!d){ if (LZ.ui.structRef === s || LZ.ui.storage === s) LZ.ui.closeAll(); LZ.Build.remove(s); return; }
+      if (d.fuel !== undefined && s.fuel !== undefined) s.fuel = d.fuel;
+      if (s.type === 'door'){ if (d.latch && !s.latch){ s.latchSide = d.latchSide < 0 ? -1 : 1; s.latch = true; LZ.Build.buildLatch(s); } s.latched = !!d.latched; }
+      if (s.inv && d.inv && !(LZ.ui.open === 'storage' && LZ.ui.storage === s)) s.inv.load(d.inv);
+      delete want[s.id];
+    });
+    for (k in want) LZ.Build.create(want[k].type, want[k].x, want[k].z, want[k].rot, want[k]);
+    if (ws.ex && ws.ex.taken) for (k in ws.ex.taken) game.mpTaken[k] = ws.ex.taken[k];
+    if (LZ.Explore && LZ.Explore.reconcile) LZ.Explore.reconcile(ws.ex, game.mpTaken);
+    if (isNum(ws.T) && Math.abs(ws.T - game.T) > 0.5) game.T = ws.T;
+    if (ws.weather) game.weather = ws.weather;
+    LZ.ui.refreshInv();
+  };
+  // host: validate a request against the host's own copy of the world; returns the event to broadcast
+  game.mpHostCheck = function(op, a, by){
+    var g = game.gen, r, s, an, c, x;
+    function no(w){ return { ok: false, why: w }; }
+    function ok(ev){ return { ok: true, ev: ev }; }
+    switch (op){
+      case 'res_take':
+        r = g.res[a.id]; if (!r || !r.alive || r.blocked || r.fallT !== undefined || (String(a.id) in game.removed)) return no('taken');
+        if (LZ.isTree(r.type) || r.type === 'boulder') return no('invalid');
+        return ok({ id: r.id, until: game.T + ((RES[r.type] && RES[r.type].regrow) || 48) });
+      case 'twig':
+        r = g.res[a.id]; if (!r || !r.alive || !LZ.isTree(r.type) || r.fallT !== undefined) return no('taken');
+        x = rsPeek(r); if (!(x.tw > 0)) return no('empty');
+        return ok({ id: r.id, s: { hp: x.hp, tw: x.tw - 1, ch: x.ch } });
+      case 'tree_hit':
+        r = g.res[a.id]; if (!r || !r.alive || !LZ.isTree(r.type) || r.fallT !== undefined) return no('taken');
+        x = rsPeek(r); var chop = U.clamp(Math.floor(+a.chop || 1), 1, 4), hp = Math.max(0, x.hp - chop);
+        return ok({ id: r.id, s: { hp: hp, tw: x.tw, ch: x.ch }, fell: hp <= 0 });
+      case 'chip':
+        r = g.res[a.id]; if (!r || !r.alive || r.type !== 'boulder') return no('taken');
+        x = rsPeek(r); if (!(x.ch > 0)) return no('empty');
+        var ns = { hp: x.hp, tw: x.tw, ch: x.ch - 1 }; if (ns.ch === 0) ns.t = game.T + RES.boulder.regrow;
+        return ok({ id: r.id, s: ns });
+      case 'crate': c = g.crates[a.id]; if (!c || game.looted[a.id]) return no('taken'); return ok({ id: c.id });
+      case 'car': c = findCar(a.id); if (!c || game.salvaged[a.id]) return no('taken'); return ok({ id: c.id });
+      case 'carcass': an = findAnimal(a.nid); if (!an || !an.dead) return no('taken'); return ok({ nid: an.nid });
+      case 'an_hit':
+        an = findAnimal(a.nid); if (!an || an.dead) return no('miss');
+        LZ.Animals.applyHit(an, U.clamp(+a.dmg || 0, 0, 80)); // host-side damage (wolves react to the hit as before)
+        return ok({ nid: an.nid, hp: an.hp, dead: an.dead });
+      case 'find_add':
+        var f = a.f || {}; if (!goodId(f.id) || !LZ.Explore.validKind(f.k) || !isNum(f.x) || !isNum(f.z)) return no('invalid');
+        if (LZ.Explore.byId(f.id) || game.mpTaken[f.id]) return no('dup');
+        return ok({ f: { id: f.id, k: f.k, x: f.x, z: f.z, y: isNum(f.y) ? f.y : undefined, r: isNum(f.r) ? f.r : 0 } });
+      case 'find_take': if (!LZ.Explore.byId(a.fid)) return no('taken'); return ok({ fid: a.fid });
+      case 'struct_add':
+        var d = a.s || {}; if (!goodId(d.id) || !LZ.Build.DEFS[d.type] || !isNum(d.x) || !isNum(d.z) || !isNum(d.rot) || Math.abs(d.x) > 3000 || Math.abs(d.z) > 3000) return no('invalid');
+        if (game.mpDel[d.id] || (findStruct(d.id) && !LZ.Net.isMe(by))) return no('dup'); // the host's own new structure already exists locally
+        var clean = { id: d.id, type: d.type, x: d.x, z: d.z, rot: d.rot };
+        ['y', 'cy', 'cw', 'cd'].forEach(function(q){ if (isNum(d[q])) clean[q] = d[q]; });
+        if (isNum(d.fuel)) clean.fuel = U.clamp(d.fuel, 0, 900);
+        return ok({ s: clean }); // a new chest is always empty
+      case 'struct_rm':
+        s = findStruct(a.sid); if (!s) return no('gone');
+        if (s.inv && s.inv.slots.some(function(q){ return q; })) return no('not_empty');
+        if (game.mpLocks[s.id] && game.mpLocks[s.id] !== by && LZ.Net.isOnline(game.mpLocks[s.id])) return no('busy');
+        return ok({ sid: s.id });
+      case 'struct_replace':
+        s = findStruct(a.sid); if (!s || s.type !== 'wall' || (a.nt !== 'doorframe' && a.nt !== 'window') || !goodId(a.nid) || findStruct(a.nid)) return no('gone');
+        return ok({ sid: s.id, nt: a.nt, nid: a.nid, x: s.x, z: s.z, rot: s.rot });
+      case 'door_insert':
+        s = findStruct(a.fid); if (!s || s.type !== 'doorframe' || LZ.Build.doorIn(s) || !goodId(a.nid) || findStruct(a.nid)) return no('gone');
+        return ok({ fid: s.id, nid: a.nid, x: s.x, z: s.z, rot: s.rot });
+      case 'fuel':
+        s = findStruct(a.sid); if (!s || s.type !== 'campfire' || (a.add !== 60 && a.add !== 150)) return no('gone');
+        return ok({ sid: s.id, fuel: Math.min(600, (s.fuel || 0) + a.add) });
+      case 'latch':
+        s = findStruct(a.sid); if (!s || s.type !== 'door' || !s.latch) return no('gone');
+        if (a.v && !LZ.Build.doorClosed(s)) return no('door_open');
+        return ok({ sid: s.id, v: !!a.v });
+      case 'latch_install':
+        s = findStruct(a.sid); if (!s || s.type !== 'door' || s.latch) return no('gone');
+        return ok({ sid: s.id, side: a.side < 0 ? -1 : 1 });
+      case 'chest_open':
+        s = findStruct(a.sid); if (!s || s.type !== 'storage') return no('gone');
+        if (game.mpLocks[s.id] && game.mpLocks[s.id] !== by && LZ.Net.isOnline(game.mpLocks[s.id])) return no('busy');
+        return ok({ sid: s.id });
+      case 'chest_set':
+        s = findStruct(a.sid); if (!s || s.type !== 'storage') return no('gone');
+        if (game.mpLocks[s.id] && game.mpLocks[s.id] !== by) return no('busy');
+        var sl = goodSlots(a.slots); if (!sl) return no('invalid');
+        return ok({ sid: s.id, slots: sl });
+      case 'chest_close': return ok({ sid: a.sid });
+      case 'disc':
+        if (!Array.isArray(a.k)) return no('invalid');
+        return ok({ k: a.k.filter(function(q){ return typeof q === 'string' && q.length < 40; }).slice(0, 60) });
+    }
+    return no('invalid');
+  };
+  // everybody (host included): apply an event once
+  game.mpApply = function(op, a, by, mine){
+    var g = game.gen, r, s, an, c;
+    switch (op){
+      case 'res_take':
+        r = g.res[a.id]; if (!r || r.blocked) return;
+        game.removed[a.id] = a.until; if (r.fallT === undefined && r.alive) LZ.world.setResAlive(r, false);
+        return;
+      case 'twig': r = g.res[a.id]; if (!r) return; game.rstate[a.id] = a.s; if (!mine && r.alive) shakeRes(r, 0.05); return;
+      case 'tree_hit':
+        r = g.res[a.id]; if (!r) return;
+        if (a.fell){ delete game.rstate[a.id]; if (r.alive && r.fallT === undefined) fellTree(r, mine); }
+        else { game.rstate[a.id] = a.s; if (!mine && r.alive){ shakeRes(r, 0.07); LZ.audio.sfx('chop', r.x, r.y + 1.2, r.z); } }
+        return;
+      case 'chip': r = g.res[a.id]; if (!r) return; game.rstate[a.id] = a.s; if (!mine) LZ.audio.sfx('stonehit', r.x, r.y + 0.5, r.z); return;
+      case 'crate': c = g.crates[a.id]; game.looted[a.id] = 1; if (c) LZ.world.setCrateLooted(c); return;
+      case 'car': game.salvaged[a.id] = 1; return;
+      case 'carcass': an = findAnimal(a.nid); if (an) LZ.Animals.remove(an); return;
+      case 'an_hit': an = findAnimal(a.nid); if (!an) return; an.hp = a.hp; an.hit = 2; if (a.dead && !an.dead) LZ.Animals.killPose(an); if (mine && a.dead) LZ.ui.notify(null, an.def.name + ': добыча. Нажмите E, чтобы освежевать', 'info'); return;
+      case 'find_add': if (LZ.Explore) LZ.Explore.addNet(a.f); return;
+      case 'find_take': if (LZ.Explore) LZ.Explore.removeNet(a.fid); game.mpTaken[a.fid] = Math.round(game.T); return;
+      case 'struct_add':
+        if (a.s && !findStruct(a.s.id) && !game.mpDel[a.s.id] && LZ.Build.DEFS[a.s.type]){ var ns = LZ.Build.create(a.s.type, a.s.x, a.s.z, a.s.rot, a.s); if (!mine) LZ.audio.sfx('build', ns.x, ns.y, ns.z); }
+        return;
+      case 'struct_rm':
+        s = findStruct(a.sid); game.mpDel[a.sid] = Math.round(game.T); delete game.mpLocks[a.sid];
+        if (s){ if (LZ.ui.structRef === s || LZ.ui.storage === s) LZ.ui.closeAll(); LZ.Build.remove(s); }
+        return;
+      case 'struct_replace':
+        s = findStruct(a.sid); game.mpDel[a.sid] = Math.round(game.T);
+        if (s){ if (LZ.ui.structRef === s) LZ.ui.closeAll(); LZ.Build.remove(s); }
+        if (!findStruct(a.nid)){ var rs2 = LZ.Build.create(a.nt, a.x, a.z, a.rot, { id: a.nid }); if (!mine) LZ.audio.sfx('build', rs2.x, rs2.y, rs2.z); }
+        return;
+      case 'door_insert':
+        if (!findStruct(a.nid)){ var nd = LZ.Build.create('door', a.x, a.z, a.rot, { id: a.nid }); if (!mine) LZ.audio.sfx('build', nd.x, nd.y, nd.z); }
+        if (LZ.ui.open === 'struct' && LZ.ui.structRef && LZ.ui.structRef.id === a.fid) LZ.ui.renderStruct();
+        return;
+      case 'fuel': s = findStruct(a.sid); if (!s) return; s.fuel = a.fuel; if (!mine) LZ.audio.sfx('ignite', s.x, s.y, s.z); if (LZ.ui.open === 'struct' && LZ.ui.structRef === s) LZ.ui.renderStruct(); return;
+      case 'latch': s = findStruct(a.sid); if (!s) return; s.latched = !!a.v; LZ.audio.sfx('click', s.x, s.y, s.z); if (LZ.ui.open === 'struct' && LZ.ui.structRef === s) LZ.ui.renderStruct(); return;
+      case 'latch_install':
+        s = findStruct(a.sid); if (!s || s.latch) return;
+        s.latchSide = a.side < 0 ? -1 : 1; s.latch = true; s.latched = false; s.latchT = 0; LZ.Build.buildLatch(s);
+        if (LZ.ui.open === 'struct' && LZ.ui.structRef === s) LZ.ui.renderStruct();
+        return;
+      case 'chest_open': game.mpLocks[a.sid] = by; return;
+      case 'chest_set':
+        s = findStruct(a.sid); if (!s || !s.inv || mine) return;
+        s.inv.load(a.slots); if (LZ.ui.open === 'storage' && LZ.ui.storage === s) LZ.ui.refreshInv();
+        return;
+      case 'chest_close': if (game.mpLocks[a.sid] === by) delete game.mpLocks[a.sid]; return;
+      case 'disc': (a.k || []).forEach(function(q){ game.discovered[q] = 1; if (LZ.Net.discSent) LZ.Net.discSent[q] = 1; }); return;
+      case 'regrow':
+        (a.ids || []).forEach(function(id){ var rr = g.res[id]; delete game.removed[id]; delete game.rstate[id]; if (rr && !rr.blocked) LZ.world.setResAlive(rr, true); });
+        (a.rs || []).forEach(function(id){ delete game.rstate[id]; });
+        return;
+    }
+  };
+  game.mpHeartbeatData = function(){
+    var f = []; LZ.Build.list.forEach(function(s){ if (s.fuel !== undefined && s.id && f.length < 80) f.push([s.id, Math.round(s.fuel)]); });
+    return { T: +game.T.toFixed(4), w: game.weather, f: f };
+  };
+  game.mpHeartbeat = function(p){
+    if (isNum(p.T)){ var d = p.T - game.T; if (Math.abs(d) > 1) game.T = p.T; else game.T += d * 0.3; }
+    if (p.w === 'clear' || p.w === 'fog' || p.w === 'rain' || p.w === 'storm') game.weather = p.w;
+    (p.f || []).forEach(function(x){ var s = findStruct(x[0]); if (s && s.fuel !== undefined && isNum(x[1]) && Math.abs(s.fuel - x[1]) > 4) s.fuel = x[1]; });
+  };
+  game.mpDamage = function(v, why){
+    var p = game.player; if (!game.mp || p.dead || game.state === 'menu' || !(v > 0)) return;
+    p.damage(Math.min(v, 40), typeof why === 'string' ? why.slice(0, 30) : 'Волк');
+  };
+  game.mpDoor = function(sid, ang){ var s = findStruct(sid); if (!s || s.type !== 'door' || s.latched) return; s.netAng = U.clamp(ang, -1.75, 1.75); s.netT = 0.8; };
+  game.mpPlayerLeft = function(uid){ for (var k in game.mpLocks) if (game.mpLocks[k] === uid) delete game.mpLocks[k]; };
+  // shared chests: one player at a time (lock held by the host), contents broadcast while it is open
+  game.mpOpenStorage = function(s){
+    LZ.Net.request('chest_open', { sid: s.id }, function(ok, why){
+      if (!ok){ mpDenied(why === 'busy' ? 'busy' : why); return; }
+      if (game.state === 'play') LZ.ui.openStorage(s, true);
+    });
+  };
+  game.mpChestChanged = function(s){ if (game.mp) LZ.Net.chestChanged(s); };
+  game.mpFlushChest = function(s){
+    if (!s || !s.inv) return;
+    LZ.Net.request('chest_set', { sid: s.id, slots: s.inv.slots }, function(ok, why){ if (!ok) LZ.ui.notify(null, 'Сундук не синхронизирован: ' + (DENY[why] || 'нет связи'), 'warn'); });
+  };
+  game.mpCloseStorage = function(s){ if (!game.mp || !s) return; LZ.Net.chestFlushNow(); LZ.Net.request('chest_close', { sid: s.id }); };
+
   // ---------- main loop ----------
   var last = 0, acc = 0, fpsT = 0, fpsN = 0, time = 0, saveT = 0, respT = 0, menuAng = 0, menuY = 0;
   function loop(ts){
@@ -1116,9 +1509,20 @@
       respT -= dt; if (respT <= 0){ respT = 5; respawnTick(); discoverTick(); }
       saveT += dt; if (saveT > 60){ saveT = 0; save(false); }
     } else {
+      if (game.mp) mpBackground(dt);
       updateSky(0);
     }
+    if (game.mp && LZ.Net) LZ.Net.frame(dt);
     renderWorld();
+  }
+  // multiplayer: while this player is in the pause menu or dead, the shared world keeps living (other players are in it)
+  function mpBackground(dt){
+    if (game.state !== 'pause' && game.state !== 'dead') return;
+    game.T += dt * (24 / (settings.dayLen * 60));
+    LZ.Build.tick(dt, time); updateFalling(dt); updateShaking(dt); updateFx(dt);
+    LZ.Animals.update(dt, game.player, game.night, game.q);
+    respT -= dt; if (respT <= 0){ respT = 5; respawnTick(); }
+    updateLights(time);
   }
   function renderWorld(){
     cam.updateMatrixWorld();
@@ -1128,7 +1532,8 @@
     renderer.render(scene, cam);
     if (game.state === 'play' || game.state === 'pause'){ renderer.clearDepth(); renderer.render(vmScene, vmCam); }
   }
-  document.addEventListener('visibilitychange', function(){ if (document.hidden && game.state === 'play'){ save(false); if (LZ.input.touch) pause(); } });
-  window.addEventListener('beforeunload', function(){ if (game.state === 'play') save(false); });
+  document.addEventListener('visibilitychange', function(){ if (document.hidden && game.state === 'play'){ save(false); if (LZ.input.touch) pause(); } else if (document.hidden && game.mp) save(false); });
+  window.addEventListener('beforeunload', function(){ if (game.mp){ if (LZ.Net) LZ.Net.beacon(); return; } if (game.state === 'play') save(false); });
+  window.addEventListener('pagehide', function(){ if (game.mp && LZ.Net) LZ.Net.beacon(); });
   window.addEventListener('load', boot);
 })();

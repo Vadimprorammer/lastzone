@@ -295,3 +295,58 @@ body.touch.portrait.playing #hotbar { pointer-events: none !important; }
 /* Alpha 3.1: notes found in the world */
 .notetext{ font-style: italic; line-height: 1.5; margin: 8px 0 12px; white-space: normal; }
 .notetext .muted{ font-style: normal; margin-top: 10px; }
+
+/* ===== Multiplayer (Alpha 3.2): same dark retro style as the rest of the game ===== */
+#mpPanel { z-index: 55; }
+#mpDialog { z-index: 60; }
+.mpbox { max-width: 720px; display: flex; flex-direction: column; }
+.mpbox input, .mpdlg input { -webkit-user-select: text; user-select: text; touch-action: manipulation; font-family: inherit; font-size: 16px; color: #e8e2cc; background: #15160f; border: 2px solid #4b4a3c; padding: 9px 10px; width: 100%; outline: none; border-radius: 0; -webkit-appearance: none; }
+.mpbox input:focus, .mpdlg input:focus { border-color: #b8a050; background: #1b1c14; }
+.box label.fld { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 12px 0; }
+.box label.fld span { color: #b9b39a; font-size: 13px; letter-spacing: 1px; }
+button.small { font-size: 12px; padding: 5px 9px; }
+button.ghost { background: transparent; border-color: transparent; color: #a8a280; text-transform: none; box-shadow: none; }
+button.danger:hover:not(:disabled) { border-color: #b05a3a; color: #ffd8c8; }
+.mpBusy { display: flex; align-items: center; gap: 10px; color: #d8cc90; padding: 8px 0; }
+.spin { width: 16px; height: 16px; border: 3px solid #4b4a3c; border-top-color: #d8cc90; border-radius: 50%; display: inline-block; animation: lzspin 0.9s linear infinite; }
+@keyframes lzspin { to { transform: rotate(360deg); } }
+.mpError { background: rgba(90,20,10,.55); border: 2px solid #8a3a2a; color: #ffd0c0; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+.mpOk { background: rgba(30,60,20,.5); border: 2px solid #4a7a3a; color: #d8f0c0; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+.mpInfo p { line-height: 1.5; }
+.mpNote { margin-top: 14px; }
+.mpUser { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 0 10px; border-bottom: 1px solid #3a392e; margin-bottom: 6px; }
+.mpList { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.mpEmpty { color: #8d8a7a; text-align: center; padding: 26px 10px; border: 2px dashed #3a392e; line-height: 1.6; }
+.mpWorld { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(30,31,24,.9); border: 2px solid #3a392e; padding: 10px 12px; }
+.mpWorld:hover { border-color: #6a6448; }
+.mpwMain { min-width: 0; flex: 1; }
+.mpwName { color: #e8dca8; font-size: 16px; letter-spacing: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpwMeta { color: #8d8a7a; font-size: 12px; margin-top: 4px; line-height: 1.4; }
+.mpwMeta .own { color: #c8b060; } .mpwMeta .inv { color: #7ab0c8; }
+.mpwBtns { display: flex; gap: 6px; flex-shrink: 0; }
+.mpFoot { justify-content: center; }
+.mpdlg { max-width: 460px; }
+.mpCodeRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.mpCode { font-size: 20px; letter-spacing: 3px; color: #ffe9a0; background: #15160f; border: 2px solid #6a6448; padding: 4px 10px; -webkit-user-select: text; user-select: text; }
+.mpMembers { display: flex; flex-direction: column; gap: 4px; }
+.mpMember { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid #2a2a22; }
+.mpUserLine { color: #a8a280; }
+.mpPauseInfo { background: rgba(30,31,24,.9); border: 2px solid #3a392e; padding: 8px 10px; margin: 6px 0 4px; font-size: 13px; line-height: 1.5; text-align: left; }
+#netBox { margin-top: 4px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; }
+.netStatus { background: rgba(0,0,0,.35); padding: 3px 8px; display: flex; align-items: center; gap: 6px; }
+.netStatus i { width: 8px; height: 8px; border-radius: 50%; background: #777; display: inline-block; }
+.netStatus.online i { background: #6c6; } .netStatus.connecting i, .netStatus.reconnecting i { background: #db4; animation: lzblink 1s infinite; } .netStatus.lost i { background: #d54; }
+@keyframes lzblink { 50% { opacity: .2; } }
+.netSave { color: #8d8a7a; } .netSave.saving { color: #d8cc90; } .netSave.fail { color: #f0a080; }
+.netPlayers { color: #b9b39a; text-align: right; }
+body.touch #netBox { font-size: 11px; }
+@media (max-width: 620px) {
+  .mpWorld { flex-direction: column; align-items: stretch; }
+  .mpwBtns { justify-content: flex-end; }
+  .mpFoot button { flex: 1 1 45%; }
+  .mpList { max-height: 40vh; }
+}
+@media (max-height: 460px) {
+  .mpList { max-height: 34vh; }
+  .box label.fld { margin: 6px 0; }
+}
